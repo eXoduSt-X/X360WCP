@@ -41,6 +41,10 @@ namespace Xbox360WirelessChatpad
         private Color _themeTextPrincipal = Color.FromArgb(227, 227, 227);
         private Color _themeTextSecundario = Color.FromArgb(148, 150, 154);
         private Color _themeColorMarco = Color.FromArgb(60, 64, 67);
+        private Color _themeColorEtiqueta = Color.FromArgb(0, 128, 0);
+
+        private Panel _btnColorFondo;
+        private Panel _btnColorEtiquetas;
 
         // Estado de toggles
         private bool _colorsVisible = false;
@@ -79,10 +83,7 @@ namespace Xbox360WirelessChatpad
         // Nombres de líneas conectoras (para colorear)
         private static readonly string[] nombresLineasConectoras = new string[]
         {
-            "label1","label2","label3","label4","label5","label6","label7","label8",
-            "label9","label10","label13","label14","label15","label16",
-            "label17","label18","label19","label20","label21","label22","label23","label24",
-            "LINE","label28","label29"
+            "label26","label29"
         };
 
         // =========================================================
@@ -154,19 +155,9 @@ namespace Xbox360WirelessChatpad
                 { RT,       ("RT",     "ALT + TAB") },
                 { LB,       ("LB",     "CURSOR RÁPIDO") },
                 { RB,       ("RB",     "SHIFT / LENTO") },
-                { B,        ("B",      "RIGHT CLICK") },
-                { Y,        ("Y",      "SCROLL UP") },
-                { X,        ("X",      "LEFT CLICK") },
-                { A,        ("A",      "SCROLL DOWN") },
-                { label26,  ("R3",     "ALT + F4") },
                 { LS,       ("LS",     "MOUSE MOVE") },
-                { L3,       ("L3",     "MINIMIZAR") },
-                { DPAD,     ("DPAD",   "← + ALT + →") },
-                { BACK,     ("BACK",   "DELETE") },
                 { START,    ("Gamepad Mode", "Mouse Mode") },
-                { GUIDE,    ("GUIDE",  "GAMEPAD/MOUSE") },
-                { label25,  ("RS Y",   "VOL + / -") },
-                { label27,  ("RS X",   "MEDIA PREV - NEXT") },
+
             };
         }
 
@@ -440,27 +431,25 @@ namespace Xbox360WirelessChatpad
                 toggle.BackColor = Color.Black;
                 toggle.ForeColor = textPrincipal;
             }
+            // Guardar el color de etiquetas como campo
+            _themeColorEtiqueta = colorEtiqueta;
+
+            // Sincronizar los botones de color con el tema actual
+            if (_btnColorFondo != null) _btnColorFondo.BackColor = bgPrincipal;
+            if (_btnColorEtiquetas != null) _btnColorEtiquetas.BackColor = colorEtiqueta;
         }
 
         // =========================================================
         // SELECTOR DE COLORES (dentro de themePanel)
         // =========================================================
-
         private void InicializarSelectorColores()
         {
-            const int squareSize = 10;
-            const int spacing = 14;
-            const int labelHeight = 12;
-            const int verticalGap = 6;
+            const int btnW = 100;
+            const int btnH = 20;
 
-            int squaresStartX = 30;
-            int rowFondoY = 30;
-            int rowEtiqY = 70;
-
-            int areaWidth = (paletaColores.Length - 1) * spacing + squareSize;
-
-            float tinyFontSize = Math.Max(6f, this.Font.Size / 2f);
-
+            // ---------------------------------------------------------
+            // TEMA FONDO
+            // ---------------------------------------------------------
             Label lblFondo = new Label
             {
                 Name = "themeFondoLabel",
@@ -468,32 +457,28 @@ namespace Xbox360WirelessChatpad
                 ForeColor = Color.White,
                 BackColor = Color.Transparent,
                 AutoSize = false,
-                Size = new Size(areaWidth, labelHeight),
-                Location = new Point(squaresStartX, rowFondoY - labelHeight - verticalGap),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font(this.Font.FontFamily, tinyFontSize, FontStyle.Bold)
+                Size = new Size(btnW, 14),
+                Location = new Point(20, 5),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font(this.Font.FontFamily, 7f, FontStyle.Bold)
             };
             themePanel.Controls.Add(lblFondo);
 
-            int x = squaresStartX;
-            for (int i = 0; i < paletaColores.Length; i++)
+            _btnColorFondo = new Panel
             {
-                Color color = paletaColores[i];
-                Panel cuadro = CrearCirculoColor(color, new Point(x, rowFondoY), CirculoFondo_Click);
-                cuadro.Name = $"themeFondoSq{i}";
-                cuadro.Size = new Size(squareSize, squareSize);
-                themePanel.Controls.Add(cuadro);
-                x += spacing;
-            }
+                Name = "btnColorFondo",
+                Location = new Point(20, 22),
+                Size = new Size(btnW, btnH),
+                BorderStyle = BorderStyle.FixedSingle,
+                Cursor = Cursors.Hand,
+                BackColor = _themeBgPrincipal
+            };
+            _btnColorFondo.Click += BtnColorFondo_Click;
+            themePanel.Controls.Add(_btnColorFondo);
 
-            var thirds = themePanel.Controls.Find("themeFondoSq2", true);
-            if (thirds.Length > 0 && thirds[0] is Panel thirdCuadro)
-            {
-                Color blancoTenue = Color.FromArgb(200, 200, 200);
-                thirdCuadro.BackColor = blancoTenue;
-                thirdCuadro.Tag = blancoTenue;
-            }
-
+            // ---------------------------------------------------------
+            // TEMA ETIQUETAS
+            // ---------------------------------------------------------
             Label lblEtiquetas = new Label
             {
                 Name = "themeEtiquetasLabel",
@@ -501,23 +486,25 @@ namespace Xbox360WirelessChatpad
                 ForeColor = Color.White,
                 BackColor = Color.Transparent,
                 AutoSize = false,
-                Size = new Size(areaWidth, labelHeight),
-                Location = new Point(squaresStartX, rowEtiqY - labelHeight - verticalGap),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font(this.Font.FontFamily, tinyFontSize, FontStyle.Bold)
+                Size = new Size(btnW, 14),
+                Location = new Point(20, 45),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font(this.Font.FontFamily, 7f, FontStyle.Bold)
             };
             themePanel.Controls.Add(lblEtiquetas);
 
-            x = squaresStartX;
-            for (int i = 0; i < paletaColores.Length; i++)
+            _btnColorEtiquetas = new Panel
             {
-                Color color = paletaColores[i];
-                Panel cuadro = CrearCirculoColor(color, new Point(x, rowEtiqY), CirculoEtiqueta_Click);
-                cuadro.Name = $"themeEtiqSq{i}";
-                cuadro.Size = new Size(squareSize, squareSize);
-                themePanel.Controls.Add(cuadro);
-                x += spacing;
-            }
+                Name = "btnColorEtiquetas",
+                Location = new Point(20, 62),
+                Size = new Size(btnW, btnH),
+                BorderStyle = BorderStyle.FixedSingle,
+                Cursor = Cursors.Hand,
+                BackColor = _themeColorEtiqueta
+            };
+            _btnColorEtiquetas.Click += BtnColorEtiquetas_Click;
+            themePanel.Controls.Add(_btnColorEtiquetas);
+            themePanel.Visible = true;
         }
 
         private Panel CrearCirculoColor(Color color, Point location, EventHandler onClick)
@@ -534,6 +521,40 @@ namespace Xbox360WirelessChatpad
 
             cuadro.Click += onClick;
             return cuadro;
+        }
+
+        private void BtnColorFondo_Click(object sender, EventArgs e)
+        {
+            using (var cd = new ColorDialog())
+            {
+                cd.Color = _btnColorFondo.BackColor;
+                cd.FullOpen = true;      // muestra los sliders RGB/HSV
+                cd.AnyColor = true;      // permite colores personalizados
+
+                if (cd.ShowDialog() == DialogResult.OK)
+                {
+                    GuardarColorEnTheme("fondoprincipal", cd.Color);
+                    ApplyDarkTheme();
+                    AjustarElementosRedimension();
+                }
+            }
+        }
+
+        private void BtnColorEtiquetas_Click(object sender, EventArgs e)
+        {
+            using (var cd = new ColorDialog())
+            {
+                cd.Color = _btnColorEtiquetas.BackColor;
+                cd.FullOpen = true;
+                cd.AnyColor = true;
+
+                if (cd.ShowDialog() == DialogResult.OK)
+                {
+                    GuardarColorEnTheme("coloretiqueta", cd.Color);
+                    ApplyDarkTheme();
+                    AjustarElementosRedimension();
+                }
+            }
         }
 
         private void CirculoFondo_Click(object sender, EventArgs e)
@@ -1060,12 +1081,9 @@ namespace Xbox360WirelessChatpad
             lblToast.Visible = true;
             lblToast.BringToFront();
             lblToast.Invalidate();   // ← forzar repaint para que el Paint dibuje el texto
-
+        
             if (pbToastIcon != null && pbToastIcon.Visible)
-            {
                 pbToastIcon.BringToFront();
-                pbToastIcon.Location = new Point(lblToast.Left - pbToastIcon.Width - 5, lblToast.Top + 5);
-            }
 
             // Timer para ocultar
             if (_toastTimer == null)
@@ -1132,17 +1150,17 @@ namespace Xbox360WirelessChatpad
         {
             if (lblToast == null) return;
 
-            int totalWidth = lblToast.Width;
+            // Label centrado horizontalmente (la Y la deja donde está en el diseñador)
+            int lblX = (this.ClientSize.Width - lblToast.Width) / 2;
+            lblToast.Location = new Point(lblX, lblToast.Location.Y);
 
-            if (pbToastIcon != null && pbToastIcon.Visible)
-                totalWidth += pbToastIcon.Width + 5;   // 5px de separación
-
-            int startX = (this.ClientSize.Width - totalWidth) / 2;
-            lblToast.Location = new Point(startX + (pbToastIcon != null && pbToastIcon.Visible ? pbToastIcon.Width + 5 : 0), lblToast.Location.Y);
-
+            // Icono centrado encima del label
             if (pbToastIcon != null && pbToastIcon.Visible)
             {
-                pbToastIcon.Location = new Point(startX, lblToast.Location.Y + (lblToast.Height - pbToastIcon.Height) / 2);
+                const int gap = 4;   // separación entre icono y texto
+                int iconX = lblToast.Left + (lblToast.Width - pbToastIcon.Width) / 2;
+                int iconY = Math.Max(0, lblToast.Top - pbToastIcon.Height - gap);
+                pbToastIcon.Location = new Point(iconX, iconY);
             }
         }
 
@@ -1360,7 +1378,7 @@ namespace Xbox360WirelessChatpad
         private void LblToggleDeadzone_Click(object sender, EventArgs e)
         {
             deadzonePanel.Visible = !deadzonePanel.Visible;
-            lblToggleDeadzone.Text = deadzonePanel.Visible ? "CERRAR" : "OPCIONES DE DEADZONE";
+            lblToggleDeadzone.Text = deadzonePanel.Visible ? "CERRAR" : "AJUSTAR SENSIBILIDAD";
         }
 
         private void lblToggleLog_Click(object sender, EventArgs e)
