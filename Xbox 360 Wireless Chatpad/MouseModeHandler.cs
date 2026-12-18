@@ -116,8 +116,10 @@ namespace Xbox360WirelessChatpad
             ProcessRightStickMedia(dataPacket);
             ProcessThumbClicks(dataPacket);
 
-            // Silenciar el gamepad virtual (no debe emitir nada en Mouse Mode)
-            _gamepad?.SilenceAll();
+            // Silenciar el gamepad virtual (no debe emitir nada en Mouse Mode),
+            // salvo que un dispositivo DirectInput esté usando este mismo slot.
+            if (_gamepad != null && !_gamepad.DiOwned)
+                _gamepad.SilenceAll();
         }
 
         /// <summary>Actualiza los deadzones aplicados al cursor.</summary>

@@ -24,12 +24,31 @@ namespace Xbox360WirelessChatpad
         private IXbox360Controller _gamepad;
         private bool _connected;
         private bool _disposed;
+        private volatile bool _diOwned;
 
         /// <summary>Número de mando asignado (1-4), solo para logs.</summary>
         public int ControllerNumber { get; }
 
+        /// <summary>
+        /// True mientras un dispositivo DirectInput (DIBridge) controla este
+        /// pad virtual. El Mouse Mode lo consulta para no silenciar las entradas
+        /// del dispositivo DirectInput cuando comparten slot.
+        /// </summary>
+        public bool DiOwned
+        {
+            get { return _diOwned; }
+            set { _diOwned = value; }
+        }
+
         /// <summary>True si el gamepad virtual está conectado a ViGEm.</summary>
         public bool IsConnected => _connected && !_disposed;
+
+        /// <summary>
+        /// Se dispara cuando un juego pide vibración al mando virtual.
+        /// Parámetros: (motor grave 0-255, motor agudo 0-255).
+        /// Se ejecuta en un hilo de ViGEm, no en el hilo de UI.
+        /// </summary>
+        public event Action<byte, byte> FeedbackReceived;
 
         public GamepadEmitter(int controllerNumber)
         {
@@ -39,6 +58,7 @@ namespace Xbox360WirelessChatpad
             {
                 _client = new ViGEmClient();
                 _gamepad = _client.CreateXbox360Controller();
+                _gamepad.FeedbackReceived += OnViGEmFeedback;
             }
             catch (Exception ex)
             {
@@ -46,6 +66,13 @@ namespace Xbox360WirelessChatpad
                     "Error al instanciar el bus de emulación virtual ViGEm " +
                     "(¿está instalado ViGEmBus?).", ex);
             }
+        }
+
+        private void OnViGEmFeedback(object sender, Xbox360FeedbackReceivedEventArgs e)
+        {
+            if (_disposed) return;
+            try { FeedbackReceived?.Invoke(e.LargeMotor, e.SmallMotor); }
+            catch { /* nunca propagar excepciones al hilo de ViGEm */ }
         }
 
         // =========================================================
@@ -65,6 +92,7 @@ namespace Xbox360WirelessChatpad
             {
                 _gamepad.Connect();
                 _connected = true;
+                ResetNeutral();
                 return true;
             }
             catch
@@ -72,6 +100,32 @@ namespace Xbox360WirelessChatpad
                 _connected = false;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Fuerza un reporte neutro completo. ViGEm puede arrancar el primer
+        /// reporte del driver con valores no nulos; un cambio momentáneo de eje
+        /// fuerza el envío del reporte completo y deja los ejes en 0.
+        /// </summary>
+        public void ResetNeutral()
+        {
+            if (!IsConnected) return;
+            try
+            {
+                // La implementación interna de ViGEm no expone ResetReport /
+                // SubmitReport a través de IXbox360Controller. Un cambio
+                // momentáneo de eje fuerza el envío del reporte completo; el
+                // valor final queda en 0.
+                _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
+                _gamepad.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
+                _gamepad.SetAxisValue(Xbox360Axis.RightThumbX, 0);
+                _gamepad.SetAxisValue(Xbox360Axis.RightThumbY, 0);
+                _gamepad.SetSliderValue(Xbox360Slider.LeftTrigger, 0);
+                _gamepad.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+                _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 1);
+                _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
+            }
+            catch (Exception) { }
         }
 
         /// <summary>
@@ -106,6 +160,7 @@ namespace Xbox360WirelessChatpad
             if (_disposed) return;
             _disposed = true;
 
+            try { if (_gamepad != null) _gamepad.FeedbackReceived -= OnViGEmFeedback; } catch { }
             try { if (_connected) _gamepad?.Disconnect(); } catch { }
             // IXbox360Controller NO implementa IDisposable → no llamamos Dispose()
             try { _client?.Dispose(); } catch { }
@@ -113,6 +168,7 @@ namespace Xbox360WirelessChatpad
             _gamepad = null;
             _client = null;
             _connected = false;
+            _diOwned = false;
         }
 
         // =========================================================

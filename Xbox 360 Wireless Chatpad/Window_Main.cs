@@ -23,6 +23,24 @@ namespace Xbox360WirelessChatpad
         private Receiver xboxReceiver;
         private Controller[] xboxControllers = new Controller[4];
 
+        // 4 pads virtuales XInput fijos y compartidos. Se crean una vez y se
+        // reutilizan para wireless, DirectInput y Mouse Mode sin reordenar los
+        // índices XInput del sistema.
+        private GamepadEmitter[] virtualPads = new GamepadEmitter[4];
+
+        // Puente universal DirectInput -> XInput.
+        private DIBridge diBridge;
+
+        // Mapeo persistente de mandos (wireless y DirectInput).
+        private int[] _wirelessSlots = { 0, 1, 2, 3 };
+        private List<DIBridge.DeviceMapping> _diMappings = new List<DIBridge.DeviceMapping>();
+
+        // Selector de mandos (formulario independiente).
+        private ControllerSelectorForm selectorForm;
+
+        // Abre el selector al iniciar (XCONTROL.exe --mandos).
+        internal bool OpenControllersOnStart;
+
         private DeadzoneBar barDeadzoneL;
         private DeadzoneBar barDeadzoneR;
 
@@ -52,11 +70,6 @@ namespace Xbox360WirelessChatpad
         private int _activeControl = 1;
         private bool _suppressDeadzoneEvents = false;
 
-        // Centrado
-        private Size tamañoDiseñoOriginal;
-        private Dictionary<Control, Point> posicionesOriginales;
-        private Point offsetCentrado = Point.Empty;
-
         // Modos
         private Dictionary<Control, (string gamepad, string mouse)> textosPorModo;
 
@@ -66,19 +79,6 @@ namespace Xbox360WirelessChatpad
 
         // Imágenes configurables
         private const string ConfigImagenesPath = "imagenes.txt";
-
-        // Paleta de colores
-        private static readonly Color[] paletaColores = new Color[]
-        {
-            Color.Black,
-            Color.FromArgb(0, 128, 0),
-            Color.FromArgb(20, 20, 20),
-            Color.FromArgb(0, 120, 255),
-            Color.FromArgb(120, 20, 20),
-            Color.FromArgb(90, 30, 120),
-            Color.FromArgb(180, 100, 0),
-            Color.FromArgb(0, 100, 100),
-        };
 
         // Nombres de líneas conectoras (para colorear)
         private static readonly string[] nombresLineasConectoras = new string[]
@@ -194,6 +194,10 @@ namespace Xbox360WirelessChatpad
             var showItem = new ToolStripMenuItem("Show");
             showItem.Click += (s, e) => RestaurarVentana();
             trayIconMenu.Items.Insert(0, showItem);
+
+            var controllersItem = new ToolStripMenuItem("Mandos / XInput...");
+            controllersItem.Click += (s, e) => ShowControllerSelector();
+            trayIconMenu.Items.Insert(1, controllersItem);
         }
 
         // =========================================================
@@ -507,21 +511,6 @@ namespace Xbox360WirelessChatpad
             themePanel.Visible = true;
         }
 
-        private Panel CrearCirculoColor(Color color, Point location, EventHandler onClick)
-        {
-            Panel cuadro = new Panel
-            {
-                Size = new Size(10, 10),
-                Location = location,
-                BackColor = color,
-                Cursor = Cursors.Hand,
-                Tag = color,
-                BorderStyle = BorderStyle.FixedSingle
-            };
-
-            cuadro.Click += onClick;
-            return cuadro;
-        }
 
         private void BtnColorFondo_Click(object sender, EventArgs e)
         {
@@ -555,22 +544,6 @@ namespace Xbox360WirelessChatpad
                     AjustarElementosRedimension();
                 }
             }
-        }
-
-        private void CirculoFondo_Click(object sender, EventArgs e)
-        {
-            Color colorElegido = (Color)((Panel)sender).Tag;
-            GuardarColorEnTheme("fondoprincipal", colorElegido);
-            ApplyDarkTheme();
-            AjustarElementosRedimension();
-        }
-
-        private void CirculoEtiqueta_Click(object sender, EventArgs e)
-        {
-            Color colorElegido = (Color)((Panel)sender).Tag;
-            GuardarColorEnTheme("coloretiqueta", colorElegido);
-            ApplyDarkTheme();
-            AjustarElementosRedimension();
         }
 
         private void GuardarColorEnTheme(string clave, Color color)
@@ -610,14 +583,14 @@ namespace Xbox360WirelessChatpad
             base.OnPaint(e);
 
             if (_scaledXbg != null)
-                e.Graphics.DrawImage(_scaledXbg, offsetCentrado.X, offsetCentrado.Y);
+                e.Graphics.DrawImage(_scaledXbg, 0, 0);
             else if (_cachedXbg != null)
-                e.Graphics.DrawImage(_cachedXbg, offsetCentrado.X, offsetCentrado.Y, 1524, 928);
+                e.Graphics.DrawImage(_cachedXbg, 0, 0, 1524, 928);
 
             if (_scaledJoy != null)
-                e.Graphics.DrawImage(_scaledJoy, 350 + offsetCentrado.X, 90 + offsetCentrado.Y);
+                e.Graphics.DrawImage(_scaledJoy, 350, 90);
             else if (_cachedJoy != null)
-                e.Graphics.DrawImage(_cachedJoy, 350 + offsetCentrado.X, 90 + offsetCentrado.Y, 710, 520);
+                e.Graphics.DrawImage(_cachedJoy, 350, 90, 710, 520);
         }
 
         private void GroupBox_Paint(object sender, PaintEventArgs e)
@@ -642,6 +615,15 @@ namespace Xbox360WirelessChatpad
                     new Point(10, 4), colorTextoTitulo, flags);
             }
         }
+        private void ConfigurarEventosDeadzone()
+        {
+            // Enganche defensivo: quitar primero, añadir después (evita duplicados)
+            numDeadzoneL.ValueChanged -= numDeadzoneL_ValueChanged;
+            numDeadzoneL.ValueChanged += numDeadzoneL_ValueChanged;
+
+            numDeadzoneR.ValueChanged -= numDeadzoneR_ValueChanged;
+            numDeadzoneR.ValueChanged += numDeadzoneR_ValueChanged;
+        }
         // =========================================================
         // WINDOW_MAIN_LOAD
         // =========================================================
@@ -649,6 +631,8 @@ namespace Xbox360WirelessChatpad
         private void Window_Main_Load(object sender, EventArgs e)
         {
             Properties.Settings.Default.Reload();
+
+            ConfigurarEventosDeadzone();
 
             numDeadzoneL.AutoSize = false;
             numDeadzoneL.Size = new Size(50, 20);
@@ -659,7 +643,7 @@ namespace Xbox360WirelessChatpad
             barDeadzoneL = new DeadzoneBar
             {
                 Name = "barDeadzoneL",
-                Location = new Point(65, 32),
+                Location = new Point(45, 24),
                 Size = new Size(72, 18),
                 MaxValue = 50,
                 Value = 32
@@ -669,7 +653,7 @@ namespace Xbox360WirelessChatpad
             barDeadzoneR = new DeadzoneBar
             {
                 Name = "barDeadzoneR",
-                Location = new Point(65, 65),
+                Location = new Point(45, 56),
                 Size = new Size(72, 18),
                 MaxValue = 50,
                 Value = 32
@@ -730,13 +714,47 @@ namespace Xbox360WirelessChatpad
             xboxControllers[3].deadzoneL = (int)Math.Round(Properties.Settings.Default.ctrl4DeadzoneL * 327.67);
             xboxControllers[3].deadzoneR = (int)Math.Round(Properties.Settings.Default.ctrl4DeadzoneR * 327.67);
 
-            xboxControllers[0].registerJoystick(1);
-            xboxControllers[1].registerJoystick(2);
-            xboxControllers[2].registerJoystick(3);
-            xboxControllers[3].registerJoystick(4);
+            // Cargar el mapeo persistente antes de asignar los pads virtuales.
+            LoadDeviceConfig();
+
+            // Crear los 4 pads virtuales una sola vez, en orden estable.
+            for (int i = 0; i < virtualPads.Length; i++)
+            {
+                try
+                {
+                    virtualPads[i] = new GamepadEmitter(i + 1);
+                    virtualPads[i].Connect();
+                }
+                catch (Exception ex)
+                {
+                    virtualPads[i] = null;
+                    logMessage("WARN: ViGEm XInput " + (i + 1) + " no disponible: " + ex.Message);
+                }
+            }
+
+            // Asociar cada receptor wireless a su slot virtual elegido.
+            for (int i = 0; i < xboxControllers.Length; i++)
+            {
+                int slot = _wirelessSlots[i];
+                GamepadEmitter g = (slot >= 0 && slot < virtualPads.Length) ? virtualPads[slot] : null;
+                xboxControllers[i].BindGamepad(g, i + 1, slot);
+            }
 
             xboxReceiver = new Receiver(xboxControllers, this);
             xboxReceiver.connectReceiver();
+
+            // Puente universal DirectInput -> XInput. Sólo se reenvían los
+            // DirectInput que el usuario asigne manualmente en el selector;
+            // no hay autoasignación. El wireless en modo gamepad tiene
+            // prioridad sobre un DirectInput que comparta su slot.
+            diBridge = new DIBridge(
+                this.Handle,
+                IsVirtualSlotBusy,
+                EmitterForVirtualSlot,
+                msg => { try { BeginInvoke(new logCallback(logMessage), msg); } catch { } });
+
+            diBridge.SetMappings(_diMappings);
+            diBridge.Start();
 
             if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "theme.txt")))
                 logMessage("Tema cargado.");
@@ -805,6 +823,15 @@ namespace Xbox360WirelessChatpad
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 };
             }
+
+            if (OpenControllersOnStart)
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    try { ShowControllerSelector(); }
+                    catch (Exception ex) { logMessage("WARN: selector de mandos: " + ex.Message); }
+                }));
+            }
         }
 
         
@@ -870,8 +897,21 @@ namespace Xbox360WirelessChatpad
             {
                 trayIcon.Visible = false;
 
+                if (diBridge != null)
+                    diBridge.Stop();
+
+                if (selectorForm != null && !selectorForm.IsDisposed)
+                    selectorForm.Close();
+
                 if (xboxReceiver != null)
                     xboxReceiver.killReceiver();
+
+                // Liberar los 4 pads virtuales compartidos.
+                for (int i = 0; i < virtualPads.Length; i++)
+                {
+                    try { virtualPads[i]?.Dispose(); } catch { }
+                    virtualPads[i] = null;
+                }
 
                 Properties.Settings.Default.Save();
             }
@@ -880,6 +920,223 @@ namespace Xbox360WirelessChatpad
                 System.Environment.Exit(0);
             }
             Properties.Settings.Default.Save();
+        }
+
+        // =========================================================
+        // MAPEO DE MANDOS (FASE 1)
+        // =========================================================
+
+        internal Controller[] Controllers { get { return xboxControllers; } }
+        internal DIBridge DiBridge { get { return diBridge; } }
+        internal int[] WirelessSlots { get { return (int[])_wirelessSlots.Clone(); } }
+
+        private string DeviceConfigPath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "devices.txt"); }
+        }
+
+        private bool IsVirtualSlotBusy(int slot)
+        {
+            var c = xboxControllers.FirstOrDefault(x => x != null && x.VirtualSlot == slot);
+            return c != null && c.controllerAttached && !c.mouseModeFlag;
+        }
+
+        private GamepadEmitter EmitterForVirtualSlot(int slot)
+        {
+            if (slot < 0 || slot >= virtualPads.Length) return null;
+            return virtualPads[slot];
+        }
+
+        private void LoadDeviceConfig()
+        {
+            _wirelessSlots = new[] { 0, 1, 2, 3 };
+
+            var maps = new Dictionary<Guid, DIBridge.DeviceMapping>();
+
+            try
+            {
+                string path = DeviceConfigPath;
+                if (File.Exists(path))
+                {
+                    foreach (string raw in File.ReadAllLines(path))
+                    {
+                        string line = (raw ?? "").Trim();
+                        if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";"))
+                            continue;
+
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+
+                        string key = line.Substring(0, eq).Trim();
+                        string val = line.Substring(eq + 1).Trim();
+
+                        // La autoasignación se eliminó: los DirectInput sólo
+                        // ocupan un slot si el usuario los elige en el selector.
+                        if (string.Equals(key, "auto", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        if (key.StartsWith("wireless.", StringComparison.OrdinalIgnoreCase) &&
+                            key.EndsWith(".slot", StringComparison.OrdinalIgnoreCase))
+                        {
+                            const string prefix = "wireless.";
+                            const string suffix = ".slot";
+                            int numLen = key.Length - prefix.Length - suffix.Length;
+                            if (numLen <= 0) continue;
+
+                            int n;
+                            if (!int.TryParse(key.Substring(prefix.Length, numLen), out n) || n < 1 || n > 4)
+                                continue;
+
+                            int s;
+                            if (!int.TryParse(val, out s)) continue;
+
+                            _wirelessSlots[n - 1] = (s >= 0 && s < 4) ? s : -1;
+                            continue;
+                        }
+
+                        if (key.StartsWith("di.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int lastDot = key.LastIndexOf('.');
+                            if (lastDot <= 3) continue;
+
+                            string guidPart = key.Substring(3, lastDot - 3);
+                            string prop = key.Substring(lastDot + 1);
+
+                            Guid id;
+                            if (!Guid.TryParse(guidPart, out id)) continue;
+
+                            DIBridge.DeviceMapping m;
+                            if (!maps.TryGetValue(id, out m))
+                            {
+                                m = new DIBridge.DeviceMapping { Id = id };
+                                maps[id] = m;
+                            }
+
+                            if (string.Equals(prop, "slot", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int s;
+                                if (int.TryParse(val, out s))
+                                    m.Slot = (s >= 0 && s < 4) ? s : -1;
+                            }
+                            else if (string.Equals(prop, "preset", StringComparison.OrdinalIgnoreCase))
+                            {
+                                m.Preset = val;
+                            }
+                            else if (string.Equals(prop, "deadzone", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int d;
+                                if (int.TryParse(val, out d))
+                                    m.Deadzone = Math.Max(0, Math.Min(40, d));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logMessage("WARN: no se pudo leer devices.txt: " + ex.Message);
+            }
+
+            // Evitar dos receptores wireless en el mismo slot virtual.
+            var used = new HashSet<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int s = _wirelessSlots[i];
+                if (s >= 0 && !used.Add(s)) _wirelessSlots[i] = -1;
+            }
+
+            _diMappings = maps.Values.ToList();
+        }
+
+        private void SaveDeviceConfig()
+        {
+            try
+            {
+                var lines = new List<string>
+                {
+                    "# XCONTROL - mapeo de mandos (Fase 1)",
+                    "# slot 0..3 = XInput 1..4; -1 = sin asignar",
+                    "auto=0"
+                };
+
+                for (int i = 0; i < 4; i++)
+                    lines.Add("wireless." + (i + 1) + ".slot=" + _wirelessSlots[i]);
+
+                if (diBridge != null)
+                {
+                    foreach (var m in diBridge.GetMappings().OrderBy(x => x.Id.ToString()))
+                    {
+                        string id = m.Id.ToString("D");
+                        string preset = string.IsNullOrWhiteSpace(m.Preset) ? "generic" : m.Preset.Trim();
+                        lines.Add("di." + id + ".slot=" + m.Slot);
+                        lines.Add("di." + id + ".preset=" + preset);
+                        lines.Add("di." + id + ".deadzone=" + m.Deadzone);
+                    }
+                }
+
+                File.WriteAllLines(DeviceConfigPath, lines);
+                logMessage("Configuración de mandos guardada en devices.txt.");
+            }
+            catch (Exception ex)
+            {
+                logMessage("WARN: no se pudo guardar devices.txt: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Aplica el mapeo elegido en el selector. wirelessSlots[i] es el slot
+        /// virtual (0-3) del receptor inalámbrico i+1 (-1 = sin asignar).
+        /// </summary>
+        internal void ApplyControllerMapping(
+            int[] wirelessSlots,
+            List<DIBridge.DeviceMapping> mappings)
+        {
+            if (wirelessSlots == null || wirelessSlots.Length < 4)
+                return;
+
+            var sanitized = new int[4];
+            var used = new HashSet<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int s = wirelessSlots[i];
+                if (s < 0 || s >= 4 || !used.Add(s))
+                    sanitized[i] = -1;
+                else
+                    sanitized[i] = s;
+            }
+
+            _wirelessSlots = sanitized;
+
+            for (int i = 0; i < xboxControllers.Length; i++)
+            {
+                int slot = _wirelessSlots[i];
+                GamepadEmitter g = (slot >= 0 && slot < virtualPads.Length)
+                    ? virtualPads[slot]
+                    : null;
+
+                xboxControllers[i].BindGamepad(g, i + 1, slot);
+            }
+
+            if (diBridge != null)
+                diBridge.SetMappings(mappings ?? new List<DIBridge.DeviceMapping>());
+
+            SaveDeviceConfig();
+            logMessage("Mapeo de mandos aplicado.");
+
+            if (selectorForm != null && !selectorForm.IsDisposed)
+                selectorForm.NotifyControllersChanged();
+        }
+
+        private void ShowControllerSelector()
+        {
+            if (selectorForm != null && !selectorForm.IsDisposed)
+            {
+                selectorForm.Activate();
+                return;
+            }
+
+            selectorForm = new ControllerSelectorForm(this);
+            selectorForm.Show(this);
         }
 
         private void trayIcon_DoubleClick(object sender, EventArgs e)
@@ -920,8 +1177,17 @@ namespace Xbox360WirelessChatpad
         // MODO MOUSE ↔ GAMEPAD
         // =========================================================
 
-        public void controllerConnected(int ctrl) { }
-        public void controllerDisconnected(int ctrl) { }
+        public void controllerConnected(int ctrl)
+        {
+            if (selectorForm != null && !selectorForm.IsDisposed)
+                selectorForm.NotifyControllersChanged();
+        }
+
+        public void controllerDisconnected(int ctrl)
+        {
+            if (selectorForm != null && !selectorForm.IsDisposed)
+                selectorForm.NotifyControllersChanged();
+        }
 
         public void mouseModeUpdate(int ctrl, bool modeStatus)
         {
@@ -940,6 +1206,9 @@ namespace Xbox360WirelessChatpad
 
             foreach (var kvp in textosPorModo)
                 kvp.Key.Text = anyMouseModeActive ? kvp.Value.mouse : kvp.Value.gamepad;
+
+            if (selectorForm != null && !selectorForm.IsDisposed)
+                selectorForm.NotifyControllersChanged();
         }
 
         public void logMessage(string message)
@@ -982,28 +1251,27 @@ namespace Xbox360WirelessChatpad
             string iconName = buttonName;
 
             // =========================================================
-            // DPAD con direcciones — funciona en modo gamepad Y modo mouse
+            // DPAD — solo si el botón es DPAD
             // =========================================================
-            if (fullText.Contains("ARRIBA+IZQUIERDA"))
-                iconName = "DPAD";
-            else if (fullText.Contains("ARRIBA+DERECHA"))
-                iconName = "DPAD";
-            else if (fullText.Contains("ARRIBA") || fullText.Contains("↑"))
-                iconName = "DU";
-            else if (fullText.Contains("ABAJO") || fullText.Contains("↓"))
-                iconName = "DD";
-            else if (fullText.Contains("IZQUIERDA") || fullText.Contains("←"))
-                iconName = "DL";
-            else if (fullText.Contains("DERECHA") || fullText.Contains("→"))
-                iconName = "DR";
-            if (fullText.Contains("ARRIBA+IZQUIERDA"))
-                iconName = fullText.IndexOf("ALT", StringComparison.OrdinalIgnoreCase) >= 0 ? "DALTL" : "DPAD";
-            else if (fullText.Contains("ARRIBA+DERECHA"))
-                iconName = fullText.IndexOf("ALT", StringComparison.OrdinalIgnoreCase) >= 0 ? "DALTR" : "DPAD";
+            if (buttonName == "DPAD")
+            {
+                if (fullText.Contains("ARRIBA+IZQUIERDA"))
+                    iconName = fullText.IndexOf("ALT", StringComparison.OrdinalIgnoreCase) >= 0 ? "DALTL" : "DPAD";
+                else if (fullText.Contains("ARRIBA+DERECHA"))
+                    iconName = fullText.IndexOf("ALT", StringComparison.OrdinalIgnoreCase) >= 0 ? "DALTR" : "DPAD";
+                else if (fullText.Contains("ARRIBA") || fullText.Contains("↑"))
+                    iconName = "DU";
+                else if (fullText.Contains("ABAJO") || fullText.Contains("↓"))
+                    iconName = "DD";
+                else if (fullText.Contains("IZQUIERDA") || fullText.Contains("←"))
+                    iconName = "DL";
+                else if (fullText.Contains("DERECHA") || fullText.Contains("→"))
+                    iconName = "DR";
+            }
             // =========================================================
-            // Left Stick (LS) con dirección
+            // Left Stick — solo si el botón es LS
             // =========================================================
-            else if (fullText.StartsWith("LS"))
+            else if (buttonName == "LS")
             {
                 if (fullText.Contains("↑")) iconName = "LSU";
                 else if (fullText.Contains("↓")) iconName = "LSD";
@@ -1011,11 +1279,10 @@ namespace Xbox360WirelessChatpad
                 else if (fullText.Contains("→")) iconName = "LSR";
                 else iconName = "LS";
             }
-
             // =========================================================
-            // Right Stick (RS) con dirección
+            // Right Stick — solo si el botón es RS
             // =========================================================
-            else if (fullText.StartsWith("RS"))
+            else if (buttonName == "RS")
             {
                 if (fullText.Contains("↑")) iconName = "RSU";
                 else if (fullText.Contains("↓")) iconName = "RSD";
@@ -1023,17 +1290,16 @@ namespace Xbox360WirelessChatpad
                 else if (fullText.Contains("→")) iconName = "RSR";
                 else iconName = "RS";
             }
-
             // =========================================================
             // L3 / R3
             // =========================================================
-            else if (fullText.StartsWith("L3"))
+            else if (buttonName == "L3")
                 iconName = "L3";
-            else if (fullText.StartsWith("R3"))
+            else if (buttonName == "R3")
                 iconName = "R3";
 
-            // A, B, X, Y, LT, RT, LB, RB, START, BACK, GUIDE
-            // ya coinciden con su nombre de archivo
+            // A, B, X, Y, LT, RT, LB, RB, START, BACK, GUIDE coinciden
+            // con su nombre de archivo — no hace falta modificar nada
 
             ShowToast(fullText, iconName);
         }
@@ -1324,7 +1590,7 @@ namespace Xbox360WirelessChatpad
             lblToggleColors.Cursor = Cursors.Hand;
 
             lblToggleDeadzone.Cursor = Cursors.Hand;
-            lblToggleDeadzone.Click += LblToggleDeadzone_Click;
+            lblToggleDeadzone.Click += lblToggleDeadzone_Click;
 
             SetupStyledRadio(rbQWERTY);
             SetupStyledRadio(rbQWERTZ);
@@ -1375,24 +1641,29 @@ namespace Xbox360WirelessChatpad
             rb.ForeColor = Color.White;
         }
 
-        private void LblToggleDeadzone_Click(object sender, EventArgs e)
+        private void lblToggleDeadzone_Click(object sender, EventArgs e)
         {
+            logMessage("DEBUG: Toggle deadzone clickeado");   // ← añadir
+
             deadzonePanel.Visible = !deadzonePanel.Visible;
-            lblToggleDeadzone.Text = deadzonePanel.Visible ? "CERRAR" : "AJUSTAR SENSIBILIDAD";
+
+            logMessage($"DEBUG: deadzonePanel.Visible = {deadzonePanel.Visible}");   // ← añadir
+
+            lblToggleDeadzone.Text = deadzonePanel.Visible ? "OCULTAR AJUSTAR SENSIBILIDAD" : "AJUSTAR SENSIBILIDAD";
         }
 
         private void lblToggleLog_Click(object sender, EventArgs e)
         {
             _logVisible = !_logVisible;
             appLogTextbox.Visible = _logVisible;
-            lblToggleLog.Text = _logVisible ? "CERRAR" : "MOSTRAR LOG";
+            lblToggleLog.Text = _logVisible ? "OCULTAR LOG" : "MOSTRAR LOG";
         }
 
         private void lblToggleColors_Click(object sender, EventArgs e)
         {
             _colorsVisible = !_colorsVisible;
             SetColorsVisible(_colorsVisible);
-            lblToggleColors.Text = _colorsVisible ? "CERRAR" : "COLORES DE TEMA";
+            lblToggleColors.Text = _colorsVisible ? "OCULTAR AJUSTEDE TEMA" : "AJUSTE DE TEMA";
         }
 
         private void lblglobalKB_Click(object sender, EventArgs e)
@@ -1402,7 +1673,7 @@ namespace Xbox360WirelessChatpad
             if (layoutPanel.Visible)
                 layoutPanel.BringToFront();
 
-            lblglobalKB.Text = layoutPanel.Visible ? "CERRAR" : "OPCIONES DE TECLADO";
+            lblglobalKB.Text = layoutPanel.Visible ? "OCULTAR OPCIONES DE TECLADO" : "OPCIONES DE TECLADO";
         }
 
         private void WP_Click(object sender, EventArgs e)
@@ -1419,30 +1690,15 @@ namespace Xbox360WirelessChatpad
         // STUBS (eventos del Designer que no se usan)
         // =========================================================
 
-        private void pictureBox1_Click(object sender, EventArgs e) { }
-        private void label5_Click(object sender, EventArgs e) { }
-        private void Y_Click(object sender, EventArgs e) { }
-        private void X_Click(object sender, EventArgs e) { }
-        private void L2_Click(object sender, EventArgs e) { }
-        private void pictureBox2_Click(object sender, EventArgs e) { }
-        private void GUIDE_Click(object sender, EventArgs e) { }
-        private void R3_Click(object sender, EventArgs e) { }
-        private void A_Click(object sender, EventArgs e) { }
-        private void B_Click(object sender, EventArgs e) { }
-        private void RS_Click(object sender, EventArgs e) { }
-        private void GUIDE_Click_1(object sender, EventArgs e) { }
         private void label26_Click(object sender, EventArgs e) { }
         private void label30_Click(object sender, EventArgs e) { }
         private void BACK_Click(object sender, EventArgs e) { }
         private void label2_Click(object sender, EventArgs e) { }
-        private void pictureBox1_Click_1(object sender, EventArgs e) { }
         private void label27_Click(object sender, EventArgs e) { }
         private void trayIconMenu_Opening(object sender, System.ComponentModel.CancelEventArgs e) { }
         private void label29_Click(object sender, EventArgs e) { }
         private void label10_Click(object sender, EventArgs e) { }
-        private void groupBox1_Enter(object sender, EventArgs e) { }
         private void label31_Click(object sender, EventArgs e) { }
-        private void lblToggleDeadzone_Click(object sender, EventArgs e) { }
         private void label9_Click(object sender, EventArgs e) { }
         private void radioButton1_CheckedChanged_1(object sender, EventArgs e) { }
         private void lblDeadzoneL_Click(object sender, EventArgs e) { }
@@ -1468,6 +1724,16 @@ namespace Xbox360WirelessChatpad
         }
 
         private void pbToastIcon_Click(object sender, EventArgs e)
+        {
+
+        }
+
+        private void themePanel_Paint(object sender, PaintEventArgs e)
+        {
+
+        }
+
+        private void lblDeadzoneL_Click_1(object sender, EventArgs e)
         {
 
         }

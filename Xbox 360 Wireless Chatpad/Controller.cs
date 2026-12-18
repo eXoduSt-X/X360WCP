@@ -48,6 +48,13 @@ namespace Xbox360WirelessChatpad
         // Determines if the chatpad needs initialization/handshake command.
         private bool chatpadInitNeeded = true;
 
+        // -------------------------------------------------------------------
+        // VIBRACIÓN (RUMBLE)
+        // -------------------------------------------------------------------
+        private readonly object rumbleLock = new object();
+        private byte lastLargeMotor = 0;
+        private byte lastSmallMotor = 0;
+
         // Para detectar cambios de stick (edge detection)
         private short _logPrevLeftX;
         private short _logPrevLeftY;
@@ -86,6 +93,20 @@ namespace Xbox360WirelessChatpad
         private GamepadEmitter gamepad;
         private MouseModeHandler mouseModeHandler;
 
+        // True si este Controller creó su propio GamepadEmitter y debe liberarlo.
+        // Con los 4 pads virtuales compartidos del DIBridge vale false.
+        private bool _ownsGamepad;
+
+        // Slot virtual XInput (0-3) al que está asignado este receptor.
+        // -1 = sin asignar. Es independiente del número de receptor (1-4).
+        public int VirtualSlot { get; private set; } = -1;
+
+        // Número de receptor inalámbrico (1-4), usado para los comandos USB.
+        public int ControllerNumber { get { return controllerNumber; } }
+
+        // Expuesto para que DIBridge / Mouse Mode reutilicen este mando virtual
+        public GamepadEmitter Gamepad { get { return gamepad; } }
+
         // Tracks which Chatpad Modifiers are active
         private Dictionary<string, bool> chatpadMod = new Dictionary<string, bool>()
         {
@@ -120,7 +141,6 @@ namespace Xbox360WirelessChatpad
         // Used to determine if the data has changed since the last packet
         private byte[] dataPacketLast = new byte[3];
 
-        // Deadzone variables for the joysticks on the gamepad
         // Deadzone variables for the joysticks on the gamepad.
         // Son propiedades para que cualquier cambio se propague al MouseModeHandler.
         private int _deadzoneL = 0;
@@ -148,7 +168,6 @@ namespace Xbox360WirelessChatpad
         // Global Mouse Mode Flag for use by data packet processing
         public bool mouseModeFlag = false;
 
-      
         // Special Command booleans
         private bool cmdKillController = false;
         private bool cmdMouseModeToggle = false;
@@ -204,6 +223,61 @@ namespace Xbox360WirelessChatpad
             // sabemos el número de mando.
         }
 
+        // -------------------------------------------------------------------
+        // VIBRACIÓN (RUMBLE)
+        // -------------------------------------------------------------------
+
+        // Envía la vibración al mando físico (0-255 por motor).
+        // Paquete de rumble del receptor inalámbrico de 360 (formato xpad de Linux).
+        // Nota: los receptores genéricos pueden no soportar vibración.
+        private void EnviarRumble(byte large, byte small)
+        {
+            if (!controllerAttached) return;
+
+            lock (rumbleLock)
+            {
+                if (large == lastLargeMotor && small == lastSmallMotor) return;
+                lastLargeMotor = large;
+                lastSmallMotor = small;
+            }
+
+            sendData(new byte[12] { 0x00, 0x01, 0x0F, 0xC0, 0x00, large, small, 0x00, 0x00, 0x00, 0x00, 0x00 });
+        }
+
+        // Los juegos piden vibración al mando virtual ViGEm → la reenviamos al físico.
+        // Se ejecuta en un hilo de ViGEm; el envío pasa por UsbTransport (thread-safe).
+        private void OnFeedbackReceived(byte largeMotor, byte smallMotor)
+        {
+            // En modo ratón el mando virtual está en silencio: no vibramos por juegos
+            if (mouseModeFlag) return;
+            EnviarRumble(largeMotor, smallMotor);
+        }
+
+        // Pulso corto (por ejemplo al activar/desactivar modo ratón)
+        private void VibrarPulso(byte intensidad, int ms)
+        {
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    EnviarRumble(intensidad, intensidad);
+                    Thread.Sleep(ms);
+                    EnviarRumble(0, 0);
+                }
+                catch { }
+            });
+        }
+
+        // Olvida el estado de vibración (al conectar/desconectar el mando)
+        private void ResetRumbleState()
+        {
+            lock (rumbleLock)
+            {
+                lastLargeMotor = 0;
+                lastSmallMotor = 0;
+            }
+        }
+
         // Parpadea un LED del chatpad 3 veces sin bloquear el hilo de paquetes
         private void ParpadearLed(string onCmd, string offCmd)
         {
@@ -242,27 +316,79 @@ namespace Xbox360WirelessChatpad
 
         public void registerJoystick(int ctrlNum)
         {
-            controllerNumber = ctrlNum;
+            registerJoystick(ctrlNum, ctrlNum - 1);
+        }
 
-            // Si ya existía un emitter, liberarlo
-            gamepad?.Dispose();
+        /// <summary>
+        /// Crea un GamepadEmitter propio para este receptor y lo asigna al slot
+        /// virtual indicado. Se conserva por compatibilidad; la aplicación usa
+        /// BindGamepad() con los 4 pads virtuales compartidos.
+        /// </summary>
+        public void registerJoystick(int ctrlNum, int virtualSlot)
+        {
+            GamepadEmitter nuevo = null;
 
             try
             {
-                gamepad = new GamepadEmitter(ctrlNum);
-                gamepad.Connect();
+                nuevo = new GamepadEmitter(virtualSlot + 1);
+                nuevo.Connect();
             }
             catch (Exception)
             {
                 parentWindow.Invoke(new logCallback(parentWindow.logMessage),
-                    "WARN: ViGEm C" + controllerNumber + " falló.");
+                    "WARN: ViGEm XInput " + (virtualSlot + 1) + " falló.");
             }
 
-            // Crear el handler de Mouse Mode con el gamepad ya listo
+            BindGamepad(nuevo, ctrlNum, virtualSlot);
+            _ownsGamepad = (nuevo != null);
+        }
+
+        /// <summary>
+        /// Asocia este receptor a un pad virtual ya existente (los 4 XInput del
+        /// DIBridge), sin crear ni destruir el pad. Si emitter es null, el
+        /// receptor queda sin slot de gamepad pero conserva chatpad y Mouse Mode.
+        /// </summary>
+        public void BindGamepad(GamepadEmitter emitter, int ctrlNum, int virtualSlot)
+        {
+            GamepadEmitter anterior = gamepad;
+
+            if (anterior != null && anterior != emitter)
+            {
+                try { anterior.FeedbackReceived -= OnFeedbackReceived; } catch { }
+
+                // Sólo liberar si lo creó este Controller; los compartidos son
+                // propiedad de Window_Main/DIBridge.
+                if (_ownsGamepad)
+                {
+                    try { anterior.Dispose(); } catch { }
+                }
+            }
+
+            // Liberar modificadores/teclas que el handler anterior tuviera
+            // retenidos antes de reemplazarlo.
+            try { mouseModeHandler?.Reset(); } catch { }
+
+            controllerNumber = ctrlNum;
+            VirtualSlot = virtualSlot;
+            gamepad = emitter;
+            _ownsGamepad = false;
+
+            if (gamepad != null)
+            {
+                // Evita suscripciones duplicadas al reasignar el mismo pad.
+                gamepad.FeedbackReceived -= OnFeedbackReceived;
+                gamepad.FeedbackReceived += OnFeedbackReceived;
+            }
+
+            // Crear el handler de Mouse Mode con el gamepad ya listo (puede ser null).
             mouseModeHandler = new MouseModeHandler(
                 gamepad,
                 parentWindow,                              // ← Control para el Invoke
-                msg => parentWindow.BeginInvoke(new logCallback(parentWindow.logMessage), msg));
+                msg =>
+                {
+                    try { parentWindow.BeginInvoke(new logCallback(parentWindow.logMessage), msg); }
+                    catch { }
+                });
             // Aplicar deadzones actuales al handler recién creado
             mouseModeHandler.SetDeadzones(_deadzoneL, _deadzoneR);
         }
@@ -284,8 +410,17 @@ namespace Xbox360WirelessChatpad
                         killKeepAlive();
                         killButtonCombo();
                         resetComboButtons();
+                        ResetRumbleState();
 
-                        gamepad?.Disconnect();
+                        // limpiar teclas que quedaron "pegadas"
+                        foreach (var k in keyboardKeysDown)
+                            chatpadMapper.ReleaseKey(k);
+                        keyboardKeysDown.Clear();
+                        chatpadKeysHeld.Clear();
+
+                        // Los 4 pads virtuales compartidos permanecen conectados;
+                        // sólo se desconecta un emitter propio (modo antiguo).
+                        if (_ownsGamepad) gamepad?.Disconnect();
 
                         parentWindow.Invoke(new controllerDisconnectCallback(parentWindow.controllerDisconnected), controllerNumber);
                     }
@@ -295,6 +430,7 @@ namespace Xbox360WirelessChatpad
                 else
                 {
                     controllerAttached = true;
+                    ResetRumbleState();
 
                     // Reconectar el pad virtual si hace falta (idempotente)
                     gamepad?.Connect();
@@ -309,6 +445,10 @@ namespace Xbox360WirelessChatpad
                             parentWindow.Invoke(new logCallback(parentWindow.logMessage), "ERROR: Unknown Controller Number.");
                             break;
                     }
+                    // Matar cualquier thread previo antes de crear los nuevos
+                    killKeepAlive();
+                    killButtonCombo();
+
                     _keepAliveCts = new CancellationTokenSource();
                     threadKeepAlive = new System.Threading.Thread(() => tickKeepAlive(_keepAliveCts.Token));
                     threadKeepAlive.IsBackground = true;
@@ -530,8 +670,6 @@ namespace Xbox360WirelessChatpad
             if (ltNow && !_logPrevLt) LogPress(MapLabel("LT"));
             if (rtNow && !_logPrevRt) LogPress(MapLabel("RT"));
 
-
-
             bool upNow = (b6 & 0x01) > 0;
             bool leftNow = (b6 & 0x04) > 0;
             bool rightNow = (b6 & 0x08) > 0;
@@ -615,7 +753,7 @@ namespace Xbox360WirelessChatpad
                 gamepad?.SetButton(Xbox360Button.Left, (dataPacket[6] & 0x04) > 0);
                 gamepad?.SetButton(Xbox360Button.Right, (dataPacket[6] & 0x08) > 0);
             }
-            
+
             if (mouseModeFlag)
             {
                 if ((dataPacket[6] & 0x10) > 0)
@@ -689,7 +827,6 @@ namespace Xbox360WirelessChatpad
                     try { killKeepAlive(); } catch { }
                     try { killMouseMode(); } catch { }
                     try { killButtonCombo(); } catch { }
-                    // ← eliminada la línea: try { killController(); } catch { }
 
                     parentWindow.Invoke(new logCallback(parentWindow.logMessage),
                         $"C{controllerNumber} apagado (GUIDE {GUIDE_HOLD_MS / 1000}s).");
@@ -834,6 +971,9 @@ namespace Xbox360WirelessChatpad
 
         public void killController()
         {
+            // Apagar la vibración antes de desconectar
+            EnviarRumble(0, 0);
+
             sendData(controllerCommands["DisableController"]);
             usbTransport?.Kill();
 
@@ -841,8 +981,15 @@ namespace Xbox360WirelessChatpad
             mouseModeHandler?.Reset();
             mouseModeHandler = null;
 
-            gamepad?.Dispose();
-            gamepad = null;
+            if (gamepad != null)
+            {
+                gamepad.FeedbackReceived -= OnFeedbackReceived;
+
+                // Los pads compartidos se liberan desde Window_Main.
+                if (_ownsGamepad) gamepad.Dispose();
+
+                gamepad = null;
+            }
 
             parentWindow.Invoke(new logCallback(parentWindow.logMessage),
                 "C" + controllerNumber + " cerrando.");
@@ -929,6 +1076,15 @@ namespace Xbox360WirelessChatpad
 
         private void startMouseMode()
         {
+            // Si ya hay un hilo corriendo, no crear otro (evita acumulación)
+            if (mouseModeThread != null && mouseModeThread.IsAlive)
+                return;
+
+            // Por seguridad, cancelar cualquier CTS previo que haya quedado colgado
+            try { _mouseModeCts?.Cancel(); } catch { }
+            try { _mouseModeCts?.Dispose(); } catch { }
+            _mouseModeCts = null;
+
             var cts = new CancellationTokenSource();
             _mouseModeCts = cts;
 
@@ -947,13 +1103,20 @@ namespace Xbox360WirelessChatpad
                 mouseModeFlag = true;
                 startMouseMode();
                 parentWindow.Invoke(new mouseModeLabelCallback(parentWindow.mouseModeUpdate), controllerNumber, true);
+
+                // Apaga cualquier vibración de juego que quedara activa y da un pulso al entrar
+                EnviarRumble(0, 0);
+                VibrarPulso(200, 150);
             }
             else
             {
                 mouseModeFlag = false;
-                LiberarEstadoMouseMode();   // ← NUEVO
+                LiberarEstadoMouseMode();
                 killMouseMode();
                 parentWindow.Invoke(new mouseModeLabelCallback(parentWindow.mouseModeUpdate), controllerNumber, false);
+
+                // Pulso más corto al salir
+                VibrarPulso(120, 80);
             }
         }
 

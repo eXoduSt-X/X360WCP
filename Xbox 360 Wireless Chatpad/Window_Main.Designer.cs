@@ -111,13 +111,13 @@ namespace Xbox360WirelessChatpad
             this.trayIconMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.exitMenuItem});
             this.trayIconMenu.Name = "trayIconMenu";
-            this.trayIconMenu.Size = new System.Drawing.Size(94, 26);
+            this.trayIconMenu.Size = new System.Drawing.Size(103, 28);
             this.trayIconMenu.Opening += new System.ComponentModel.CancelEventHandler(this.trayIconMenu_Opening);
             // 
             // exitMenuItem
             // 
             this.exitMenuItem.Name = "exitMenuItem";
-            this.exitMenuItem.Size = new System.Drawing.Size(93, 22);
+            this.exitMenuItem.Size = new System.Drawing.Size(102, 24);
             this.exitMenuItem.Text = "Exit";
             this.exitMenuItem.Click += new System.EventHandler(this.exitMenuItem_Click);
             // 
@@ -129,7 +129,7 @@ namespace Xbox360WirelessChatpad
             this.chatpadTextBox.Location = new System.Drawing.Point(31, 48);
             this.chatpadTextBox.Margin = new System.Windows.Forms.Padding(5, 1, 5, 1);
             this.chatpadTextBox.Name = "chatpadTextBox";
-            this.chatpadTextBox.Size = new System.Drawing.Size(284, 20);
+            this.chatpadTextBox.Size = new System.Drawing.Size(284, 23);
             this.chatpadTextBox.TabIndex = 3;
             this.chatpadTextBox.Text = "-Test Chatpad Here-";
             this.chatpadTextBox.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -183,6 +183,7 @@ namespace Xbox360WirelessChatpad
             this.LS.TabIndex = 66;
             this.LS.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.LS.UseMnemonic = false;
+            this.LS.Visible = false;
             this.LS.Click += new System.EventHandler(this.label30_Click);
             // 
             // RB
@@ -196,15 +197,16 @@ namespace Xbox360WirelessChatpad
             this.RB.TabIndex = 70;
             this.RB.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB.UseMnemonic = false;
+            this.RB.Visible = false;
             // 
             // START
             // 
             this.START.BackColor = System.Drawing.Color.Black;
-            this.START.Font = new System.Drawing.Font("Arial Narrow", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.START.Font = new System.Drawing.Font("Arial Narrow", 6.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.START.ForeColor = System.Drawing.SystemColors.ButtonFace;
-            this.START.Location = new System.Drawing.Point(1195, 54);
+            this.START.Location = new System.Drawing.Point(1281, 55);
             this.START.Name = "START";
-            this.START.Size = new System.Drawing.Size(187, 22);
+            this.START.Size = new System.Drawing.Size(86, 21);
             this.START.TabIndex = 74;
             this.START.Text = "MOUSE/GAMEPAD";
             this.START.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -213,11 +215,11 @@ namespace Xbox360WirelessChatpad
             // 
             // btnOpenJoyConfig
             // 
-            this.btnOpenJoyConfig.Image = global::Xbox360WirelessChatpad.Properties.Resources.RW4ESm;
-            this.btnOpenJoyConfig.Location = new System.Drawing.Point(620, 36);
+            this.btnOpenJoyConfig.Image = global::Xbox360WirelessChatpad.Properties.Resources.GP_AI_BR;
+            this.btnOpenJoyConfig.Location = new System.Drawing.Point(279, 38);
             this.btnOpenJoyConfig.Margin = new System.Windows.Forms.Padding(5, 3, 5, 3);
             this.btnOpenJoyConfig.Name = "btnOpenJoyConfig";
-            this.btnOpenJoyConfig.Size = new System.Drawing.Size(94, 23);
+            this.btnOpenJoyConfig.Size = new System.Drawing.Size(39, 30);
             this.btnOpenJoyConfig.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
             this.btnOpenJoyConfig.TabIndex = 30;
             this.btnOpenJoyConfig.TabStop = false;
@@ -246,7 +248,6 @@ namespace Xbox360WirelessChatpad
             this.lblToggleDeadzone.TabIndex = 41;
             this.lblToggleDeadzone.Text = "AJUSTAR SENSIBILIDAD";
             this.lblToggleDeadzone.TextAlign = System.Drawing.ContentAlignment.TopCenter;
-            this.lblToggleDeadzone.Click += new System.EventHandler(this.lblToggleDeadzone_Click);
             // 
             // lblglobalKB
             // 
@@ -346,6 +347,7 @@ namespace Xbox360WirelessChatpad
             // themePanel
             // 
             this.themePanel.BackColor = System.Drawing.Color.Black;
+            this.themePanel.Controls.Add(this.btnOpenJoyConfig);
             this.themePanel.Controls.Add(this.WP);
             this.themePanel.Controls.Add(this.JOY);
             this.themePanel.Controls.Add(this.LB);
@@ -354,6 +356,7 @@ namespace Xbox360WirelessChatpad
             this.themePanel.Size = new System.Drawing.Size(343, 97);
             this.themePanel.TabIndex = 91;
             this.themePanel.Visible = false;
+            this.themePanel.Paint += new System.Windows.Forms.PaintEventHandler(this.themePanel_Paint);
             // 
             // WP
             // 
@@ -363,9 +366,9 @@ namespace Xbox360WirelessChatpad
             this.WP.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Black;
             this.WP.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.WP.ForeColor = System.Drawing.SystemColors.ButtonFace;
-            this.WP.Location = new System.Drawing.Point(167, 19);
+            this.WP.Location = new System.Drawing.Point(167, 20);
             this.WP.Name = "WP";
-            this.WP.Size = new System.Drawing.Size(142, 25);
+            this.WP.Size = new System.Drawing.Size(106, 25);
             this.WP.TabIndex = 89;
             this.WP.Text = "CAMBIAR FONDO";
             this.WP.UseVisualStyleBackColor = true;
@@ -378,9 +381,9 @@ namespace Xbox360WirelessChatpad
             this.JOY.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Black;
             this.JOY.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.JOY.ForeColor = System.Drawing.SystemColors.ButtonFace;
-            this.JOY.Location = new System.Drawing.Point(179, 59);
+            this.JOY.Location = new System.Drawing.Point(167, 59);
             this.JOY.Name = "JOY";
-            this.JOY.Size = new System.Drawing.Size(121, 25);
+            this.JOY.Size = new System.Drawing.Size(104, 25);
             this.JOY.TabIndex = 88;
             this.JOY.Text = "IMAGEN CENTRAL";
             this.JOY.UseVisualStyleBackColor = true;
@@ -414,7 +417,7 @@ namespace Xbox360WirelessChatpad
             this.radioCtrl3.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.radioCtrl3.Location = new System.Drawing.Point(168, -1);
             this.radioCtrl3.Name = "radioCtrl3";
-            this.radioCtrl3.Size = new System.Drawing.Size(23, 23);
+            this.radioCtrl3.Size = new System.Drawing.Size(27, 29);
             this.radioCtrl3.TabIndex = 13;
             this.radioCtrl3.TabStop = true;
             this.radioCtrl3.Text = "3";
@@ -430,7 +433,7 @@ namespace Xbox360WirelessChatpad
             this.radioCtrl2.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.radioCtrl2.Location = new System.Drawing.Point(134, -1);
             this.radioCtrl2.Name = "radioCtrl2";
-            this.radioCtrl2.Size = new System.Drawing.Size(23, 23);
+            this.radioCtrl2.Size = new System.Drawing.Size(27, 29);
             this.radioCtrl2.TabIndex = 12;
             this.radioCtrl2.TabStop = true;
             this.radioCtrl2.Text = "2";
@@ -447,7 +450,7 @@ namespace Xbox360WirelessChatpad
             0,
             0});
             this.numDeadzoneR.Name = "numDeadzoneR";
-            this.numDeadzoneR.Size = new System.Drawing.Size(57, 21);
+            this.numDeadzoneR.Size = new System.Drawing.Size(57, 25);
             this.numDeadzoneR.TabIndex = 19;
             this.numDeadzoneR.Value = new decimal(new int[] {
             8,
@@ -462,7 +465,7 @@ namespace Xbox360WirelessChatpad
             this.lblDeadzoneR.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.lblDeadzoneR.Location = new System.Drawing.Point(266, 48);
             this.lblDeadzoneR.Name = "lblDeadzoneR";
-            this.lblDeadzoneR.Size = new System.Drawing.Size(48, 34);
+            this.lblDeadzoneR.Size = new System.Drawing.Size(60, 42);
             this.lblDeadzoneR.TabIndex = 20;
             this.lblDeadzoneR.Text = "8%";
             // 
@@ -473,7 +476,7 @@ namespace Xbox360WirelessChatpad
             this.lblDeadzoneRTitle.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.lblDeadzoneRTitle.Location = new System.Drawing.Point(132, 54);
             this.lblDeadzoneRTitle.Name = "lblDeadzoneRTitle";
-            this.lblDeadzoneRTitle.Size = new System.Drawing.Size(55, 23);
+            this.lblDeadzoneRTitle.Size = new System.Drawing.Size(70, 29);
             this.lblDeadzoneRTitle.TabIndex = 18;
             this.lblDeadzoneRTitle.Text = "RIGHT";
             this.lblDeadzoneRTitle.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -489,7 +492,7 @@ namespace Xbox360WirelessChatpad
             0,
             0});
             this.numDeadzoneL.Name = "numDeadzoneL";
-            this.numDeadzoneL.Size = new System.Drawing.Size(57, 21);
+            this.numDeadzoneL.Size = new System.Drawing.Size(57, 25);
             this.numDeadzoneL.TabIndex = 16;
             this.numDeadzoneL.Value = new decimal(new int[] {
             8,
@@ -504,18 +507,19 @@ namespace Xbox360WirelessChatpad
             this.lblDeadzoneL.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.lblDeadzoneL.Location = new System.Drawing.Point(266, 15);
             this.lblDeadzoneL.Name = "lblDeadzoneL";
-            this.lblDeadzoneL.Size = new System.Drawing.Size(48, 34);
+            this.lblDeadzoneL.Size = new System.Drawing.Size(60, 42);
             this.lblDeadzoneL.TabIndex = 17;
             this.lblDeadzoneL.Text = "8%";
+            this.lblDeadzoneL.Click += new System.EventHandler(this.lblDeadzoneL_Click_1);
             // 
             // lblDeadzoneLTitle
             // 
             this.lblDeadzoneLTitle.AutoSize = true;
             this.lblDeadzoneLTitle.Font = new System.Drawing.Font("Impact", 14.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblDeadzoneLTitle.ForeColor = System.Drawing.SystemColors.ButtonFace;
-            this.lblDeadzoneLTitle.Location = new System.Drawing.Point(146, 22);
+            this.lblDeadzoneLTitle.Location = new System.Drawing.Point(132, 22);
             this.lblDeadzoneLTitle.Name = "lblDeadzoneLTitle";
-            this.lblDeadzoneLTitle.Size = new System.Drawing.Size(42, 23);
+            this.lblDeadzoneLTitle.Size = new System.Drawing.Size(53, 29);
             this.lblDeadzoneLTitle.TabIndex = 15;
             this.lblDeadzoneLTitle.Text = "LEFT";
             this.lblDeadzoneLTitle.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -530,7 +534,7 @@ namespace Xbox360WirelessChatpad
             this.radioCtrl4.ForeColor = System.Drawing.SystemColors.ButtonFace;
             this.radioCtrl4.Location = new System.Drawing.Point(202, -1);
             this.radioCtrl4.Name = "radioCtrl4";
-            this.radioCtrl4.Size = new System.Drawing.Size(23, 23);
+            this.radioCtrl4.Size = new System.Drawing.Size(27, 29);
             this.radioCtrl4.TabIndex = 14;
             this.radioCtrl4.TabStop = true;
             this.radioCtrl4.Text = "4";
@@ -546,7 +550,7 @@ namespace Xbox360WirelessChatpad
             this.radioCtrl1.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(192)))), ((int)(((byte)(0)))));
             this.radioCtrl1.Location = new System.Drawing.Point(101, -1);
             this.radioCtrl1.Name = "radioCtrl1";
-            this.radioCtrl1.Size = new System.Drawing.Size(23, 23);
+            this.radioCtrl1.Size = new System.Drawing.Size(27, 29);
             this.radioCtrl1.TabIndex = 11;
             this.radioCtrl1.TabStop = true;
             this.radioCtrl1.Text = "1";
@@ -560,7 +564,7 @@ namespace Xbox360WirelessChatpad
             this.lblToast.Location = new System.Drawing.Point(608, 588);
             this.lblToast.Name = "lblToast";
             this.lblToast.Padding = new System.Windows.Forms.Padding(11, 10, 11, 10);
-            this.lblToast.Size = new System.Drawing.Size(36, 37);
+            this.lblToast.Size = new System.Drawing.Size(37, 39);
             this.lblToast.TabIndex = 95;
             this.lblToast.Text = "\"\"";
             this.lblToast.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -607,11 +611,10 @@ namespace Xbox360WirelessChatpad
             // 
             // Window_Main
             // 
-            this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
+            this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 17F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(56)))), ((int)(((byte)(56)))), ((int)(((byte)(56)))));
             this.ClientSize = new System.Drawing.Size(1392, 773);
-            this.Controls.Add(this.btnOpenJoyConfig);
             this.Controls.Add(this.pbToastIcon);
             this.Controls.Add(this.lblToast);
             this.Controls.Add(this.themePanel);

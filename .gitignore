@@ -5,6 +5,8 @@ obj/
 *.suo
 theme.txt
 *copia.cs
+*.bak
+*.pspimage
 BenchmarkNet461/
 BenchmarkSuite1/
 fix-elevation.patch

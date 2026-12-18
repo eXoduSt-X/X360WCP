@@ -92,6 +92,7 @@
   <ItemGroup>
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
     <PackageReference Include="LibUsbDotNet" Version="2.2.29" />
+    <PackageReference Include="SharpDX.DirectInput" Version="4.2.0" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="ChatpadMapper.cs" />
@@ -101,6 +102,8 @@
     <Compile Include="GamepadEmitter.cs" />
     <Compile Include="MouseModeHandler.cs" />
     <Compile Include="NativeInput.cs" />
+    <Compile Include="DIBridge.cs" />
+    <Compile Include="ControllerSelectorForm.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\Resources.Designer.cs">
       <AutoGen>True</AutoGen>
