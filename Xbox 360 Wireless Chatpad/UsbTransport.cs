@@ -43,8 +43,9 @@ namespace Xbox360WirelessChatpad
                     ErrorCode ec = _writer.Write(data, timeoutMs, out int _);
                     return ec == ErrorCode.None;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    AppLog.Write("UsbTransport", ex, "Escritura USB falló; transporte marcado como muerto");
                     _dead = true;
                     return false;
                 }

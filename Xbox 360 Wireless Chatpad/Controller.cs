@@ -264,7 +264,7 @@ namespace Xbox360WirelessChatpad
                     Thread.Sleep(ms);
                     EnviarRumble(0, 0);
                 }
-                catch { }
+                catch (Exception ex) { AppLog.Write("Controller", ex, "VibrarPulso falló (mando " + controllerNumber + ")"); }
             });
         }
 
@@ -300,7 +300,7 @@ namespace Xbox360WirelessChatpad
                         if (token.WaitHandle.WaitOne(100)) break;
                     }
                 }
-                catch { }
+                catch (Exception ex) { AppLog.Write("Controller", ex, "ParpadearLed falló (mando " + controllerNumber + ")"); }
                 finally
                 {
                     // Si se canceló a mitad, deja el LED apagado
@@ -333,8 +333,9 @@ namespace Xbox360WirelessChatpad
                 nuevo = new GamepadEmitter(virtualSlot + 1);
                 nuevo.Connect();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                AppLog.Write("Controller", ex, "registerJoystick falló (slot " + (virtualSlot + 1) + ")");
                 parentWindow.Invoke(new logCallback(parentWindow.logMessage),
                     "WARN: ViGEm XInput " + (virtualSlot + 1) + " falló.");
             }

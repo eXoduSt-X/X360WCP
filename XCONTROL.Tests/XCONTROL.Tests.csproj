@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net481</TargetFramework>
+    <AssemblyName>XCONTROL.Tests</AssemblyName>
+    <RootNamespace>XCONTROL.Tests</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <IsPackable>false</IsPackable>
+    <!-- XCONTROL.exe se compila como x64; el host de pruebas debe coincidir -->
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.0.0" />
+    <PackageReference Include="MSTest.TestAdapter" Version="2.2.10" />
+    <PackageReference Include="MSTest.TestFramework" Version="2.2.10" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net481" Version="1.0.3" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Xbox 360 Wireless Chatpad\Xbox 360 Wireless Chatpad.csproj" AdditionalProperties="Platform=x64" />
+    <!-- InputManager.dll se usa en tiempo de ejecución a través de XCONTROL.exe -->
+    <Reference Include="InputManager">
+      <HintPath>..\libs\InputManager.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

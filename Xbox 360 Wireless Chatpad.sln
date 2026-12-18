@@ -5,6 +5,8 @@ VisualStudioVersion = 18.9.12120.119 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Xbox 360 Wireless Chatpad", "Xbox 360 Wireless Chatpad\Xbox 360 Wireless Chatpad.csproj", "{581ACA2E-F868-4411-8BB7-6922983DA7FA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XCONTROL.Tests", "XCONTROL.Tests\XCONTROL.Tests.csproj", "{A20A203A-B114-4388-9861-90AB0294BA6C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -22,6 +24,14 @@ Global
 		{581ACA2E-F868-4411-8BB7-6922983DA7FA}.Release|x86.ActiveCfg = Release|x86
 		{581ACA2E-F868-4411-8BB7-6922983DA7FA}.Release|x86.Build.0 = Release|x86
 		{581ACA2E-F868-4411-8BB7-6922983DA7FA}.Release|x86.Deploy.0 = Release|x86
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Debug|x64.Build.0 = Debug|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Debug|x86.Build.0 = Debug|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Release|x64.ActiveCfg = Release|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Release|x64.Build.0 = Release|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Release|x86.ActiveCfg = Release|Any CPU
+		{A20A203A-B114-4388-9861-90AB0294BA6C}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

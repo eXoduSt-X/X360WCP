@@ -62,6 +62,7 @@ namespace Xbox360WirelessChatpad
             }
             catch (Exception ex)
             {
+                AppLog.Write("GamepadEmitter", ex, "No se pudo crear el cliente ViGEm (pad " + controllerNumber + ")");
                 throw new Exception(
                     "Error al instanciar el bus de emulación virtual ViGEm " +
                     "(¿está instalado ViGEmBus?).", ex);
@@ -72,7 +73,7 @@ namespace Xbox360WirelessChatpad
         {
             if (_disposed) return;
             try { FeedbackReceived?.Invoke(e.LargeMotor, e.SmallMotor); }
-            catch { /* nunca propagar excepciones al hilo de ViGEm */ }
+            catch (Exception ex) { AppLog.Write("GamepadEmitter", ex, "Error en FeedbackReceived (pad " + ControllerNumber + ")"); }
         }
 
         // =========================================================
@@ -95,8 +96,9 @@ namespace Xbox360WirelessChatpad
                 ResetNeutral();
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                AppLog.Write("GamepadEmitter", ex, "Connect falló (pad " + ControllerNumber + ")");
                 _connected = false;
                 return false;
             }
@@ -125,7 +127,7 @@ namespace Xbox360WirelessChatpad
                 _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 1);
                 _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
             }
-            catch (Exception) { }
+            catch (Exception ex) { AppLog.Write("GamepadEmitter", ex, "ResetNeutral falló (pad " + ControllerNumber + ")"); }
         }
 
         /// <summary>
