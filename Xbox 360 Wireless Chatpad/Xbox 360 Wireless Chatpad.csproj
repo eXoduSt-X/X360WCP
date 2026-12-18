@@ -124,7 +124,11 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="GamepadEmitter.cs" />
+    <Compile Include="MouseBindings.cs" />
     <Compile Include="MouseModeHandler.cs" />
+    <Compile Include="MouseRemapForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="NativeInput.cs" />
     <Compile Include="DIBridge.cs" />
     <Compile Include="ControllerSelectorForm.cs" />

@@ -38,6 +38,38 @@ namespace Xbox360WirelessChatpad
         // Selector de mandos (formulario independiente).
         private ControllerSelectorForm selectorForm;
 
+        // Selector de remapeo de Mouse Mode (formulario independiente).
+        private MouseRemapForm remapForm;
+
+        // =========================================================
+        // BINDINGS GLOBALES DE MOUSE MODE
+        // =========================================================
+        // Tabla botón→acción compartida por los 4 mandos. Se carga de
+        // Settings al iniciar; MouseRemapForm la sustituye y llama a
+        // ApplyMouseBindings/SaveMouseBindings.
+
+        internal static MouseBindings GlobalMouseBindings = MouseBindings.CreateDefaults();
+
+        internal static void ApplyMouseBindings(MouseBindings bindings)
+        {
+            var win = currentMainWindow;
+            if (win == null) return;
+            for (int i = 0; i < win.xboxControllers.Length; i++)
+                win.xboxControllers[i]?.SetMouseBindings(bindings);
+        }
+
+        internal static void SaveMouseBindings()
+        {
+            try
+            {
+                Properties.Settings.Default.mouseBindings = GlobalMouseBindings.Serialize();
+                Properties.Settings.Default.Save();
+            }
+            catch (Exception ex) { AppLog.Write("Window_Main", ex, "No se pudieron guardar los bindings"); }
+        }
+
+        private static Window_Main currentMainWindow;
+
         // Abre el selector al iniciar (XCONTROL.exe --mandos).
         internal bool OpenControllersOnStart;
 
@@ -102,6 +134,9 @@ namespace Xbox360WirelessChatpad
 
             this.MinimumSize = new Size(1380, 805);
             this.MaximumSize = new Size(1380, 805);
+
+            currentMainWindow = this;
+            GlobalMouseBindings = MouseBindings.Parse(Properties.Settings.Default.mouseBindings);
 
             try { CargarImagenesFondo(); }
             catch
@@ -198,6 +233,22 @@ namespace Xbox360WirelessChatpad
             var controllersItem = new ToolStripMenuItem("Mandos / XInput...");
             controllersItem.Click += (s, e) => ShowControllerSelector();
             trayIconMenu.Items.Insert(1, controllersItem);
+
+            var remapItem = new ToolStripMenuItem("Remapeo modo ratón...");
+            remapItem.Click += (s, e) => ShowMouseRemapForm();
+            trayIconMenu.Items.Insert(2, remapItem);
+        }
+
+        private void ShowMouseRemapForm()
+        {
+            if (remapForm != null && !remapForm.IsDisposed)
+            {
+                remapForm.Activate();
+                return;
+            }
+
+            remapForm = new MouseRemapForm();
+            remapForm.Show(this);
         }
 
         // =========================================================

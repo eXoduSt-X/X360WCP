@@ -187,34 +187,9 @@ namespace Xbox360WirelessChatpad
         private bool _logPrevRt = false;
 
 
-        // Custom key mappings for Mouse Mode
-        private System.Windows.Forms.Keys _startKeyCustom = System.Windows.Forms.Keys.Enter;
-        private System.Windows.Forms.Keys _backKeyCustom = System.Windows.Forms.Keys.Delete;
-        private System.Windows.Forms.Keys _lbKeyCustom = System.Windows.Forms.Keys.None;
-
-        public System.Windows.Forms.Keys StartKeyCustom
-        {
-            get { return _startKeyCustom; }
-            set { _startKeyCustom = value; }
-        }
-
-        public System.Windows.Forms.Keys BackKeyCustom
-        {
-            get { return _backKeyCustom; }
-            set { _backKeyCustom = value; }
-        }
-
-        public System.Windows.Forms.Keys LBKeyCustom
-        {
-            get { return _lbKeyCustom; }
-            set { _lbKeyCustom = value; }
-        }
-
-        private bool startKeySubscribed = false;
-        private bool backKeySubscribed = false;
-#pragma warning disable 0414
-        private bool lbKeySubscribed = false;
-#pragma warning restore 0414
+        // Los mappings personalizados de Mouse Mode viven ahora en MouseBindings
+        // (tabla global botón→acción, ver MouseRemapForm). LB/RB conservan su capa
+        // fija de velocidad de cursor dentro del handler.
 
         public Controller(Window_Main window)
         {
@@ -308,6 +283,12 @@ namespace Xbox360WirelessChatpad
                 }
             });
         }
+        /// <summary>Aplica una nueva tabla de bindings de Mouse Mode al handler actual (si existe).</summary>
+        public void SetMouseBindings(MouseBindings bindings)
+        {
+            mouseModeHandler?.SetBindings(bindings);
+        }
+
         public void registerEndpointWriter(UsbEndpointWriter writer)
         {
             epWriter = writer;
@@ -382,16 +363,11 @@ namespace Xbox360WirelessChatpad
             }
 
             // Crear el handler de Mouse Mode con el gamepad ya listo (puede ser null).
-            mouseModeHandler = new MouseModeHandler(
-                gamepad,
-                parentWindow,                              // ← Control para el Invoke
-                msg =>
-                {
-                    try { parentWindow.BeginInvoke(new logCallback(parentWindow.logMessage), msg); }
-                    catch { }
-                });
+            mouseModeHandler = new MouseModeHandler(gamepad);
             // Aplicar deadzones actuales al handler recién creado
             mouseModeHandler.SetDeadzones(_deadzoneL, _deadzoneR);
+            // y la tabla global de bindings de Mouse Mode
+            mouseModeHandler.SetBindings(Window_Main.GlobalMouseBindings);
         }
 
         public void processDataPacket(object sender, EndpointDataEventArgs e)
@@ -755,48 +731,15 @@ namespace Xbox360WirelessChatpad
                 gamepad?.SetButton(Xbox360Button.Right, (dataPacket[6] & 0x08) > 0);
             }
 
+            // START/BACK en Mouse Mode: los gestiona MouseModeHandler vía MouseBindings
             if (mouseModeFlag)
             {
-                if ((dataPacket[6] & 0x10) > 0)
-                {
-                    if (!startKeySubscribed)
-                    {
-                        EjecutarTeclaEspecial(StartKeyCustom);
-                        startKeySubscribed = true;
-                    }
-                }
-                else if (startKeySubscribed)
-                {
-                    EjecutarLiberacionEspecial(StartKeyCustom);
-                    startKeySubscribed = false;
-                }
                 gamepad?.SetButton(Xbox360Button.Start, false);
-            }
-            else
-            {
-                gamepad?.SetButton(Xbox360Button.Start, (dataPacket[6] & 0x10) > 0);
-            }
-
-            // BOTÓN BACK
-            if (mouseModeFlag)
-            {
-                if ((dataPacket[6] & 0x20) > 0)
-                {
-                    if (!backKeySubscribed)
-                    {
-                        EjecutarTeclaEspecial(BackKeyCustom);
-                        backKeySubscribed = true;
-                    }
-                }
-                else if (backKeySubscribed)
-                {
-                    EjecutarLiberacionEspecial(BackKeyCustom);
-                    backKeySubscribed = false;
-                }
                 gamepad?.SetButton(Xbox360Button.Back, false);
             }
             else
             {
+                gamepad?.SetButton(Xbox360Button.Start, (dataPacket[6] & 0x10) > 0);
                 gamepad?.SetButton(Xbox360Button.Back, (dataPacket[6] & 0x20) > 0);
             }
 
@@ -1125,10 +1068,6 @@ namespace Xbox360WirelessChatpad
         {
             // Suelta modificadores, flechas, clics y resetea los flags del handler
             mouseModeHandler?.Reset();
-
-            // START/BACK personalizados que pudieran haber quedado pulsados
-            if (startKeySubscribed) { EjecutarLiberacionEspecial(StartKeyCustom); startKeySubscribed = false; }
-            if (backKeySubscribed) { EjecutarLiberacionEspecial(BackKeyCustom); backKeySubscribed = false; }
         }
 
         public void killMouseMode()
@@ -1161,39 +1100,5 @@ namespace Xbox360WirelessChatpad
             }
         }
 
-        // EjecutarTeclaEspecial / EjecutarLiberacionEspecial — usadas por START/BACK en Mouse Mode
-        private void EjecutarTeclaEspecial(Keys tecla)
-        {
-            if (tecla == Keys.M)
-            {
-                NativeInput.SendKeys(
-                    (NativeInput.VK_LWIN, false),
-                    (NativeInput.VK_M, false));
-                return;
-            }
-
-            if (tecla == Keys.Shift || tecla == Keys.LShiftKey) { NativeInput.SendKey(NativeInput.VK_SHIFT, false); return; }
-            if (tecla == Keys.Control || tecla == Keys.LControlKey) { NativeInput.SendKey(NativeInput.VK_CONTROL, false); return; }
-            if (tecla == Keys.Alt || tecla == Keys.LMenu) { NativeInput.SendKey(NativeInput.VK_MENU, false); return; }
-
-            Keyboard.KeyDown(tecla);
-        }
-
-        private void EjecutarLiberacionEspecial(Keys tecla)
-        {
-            if (tecla == Keys.M)
-            {
-                NativeInput.SendKeys(
-                    (NativeInput.VK_M, true),
-                    (NativeInput.VK_LWIN, true));
-                return;
-            }
-
-            if (tecla == Keys.Shift || tecla == Keys.LShiftKey) { NativeInput.SendKey(NativeInput.VK_SHIFT, true); return; }
-            if (tecla == Keys.Control || tecla == Keys.LControlKey) { NativeInput.SendKey(NativeInput.VK_CONTROL, true); return; }
-            if (tecla == Keys.Alt || tecla == Keys.LMenu) { NativeInput.SendKey(NativeInput.VK_MENU, true); return; }
-
-            Keyboard.KeyUp(tecla);
-        }
     }
 }

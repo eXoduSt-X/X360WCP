@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Forms;
 
 using InputManager;
@@ -11,13 +12,14 @@ namespace Xbox360WirelessChatpad
     /// Encapsula toda la lógica del "Mouse Mode" del mando Xbox 360.
     ///
     /// En Mouse Mode, el mando funciona como ratón + teclado en vez de gamepad:
-    ///   - Stick izquierdo mueve el cursor
-    ///   - X/B = clic izq/der, A/Y = scroll
-    ///   - D-Pad = flechas (con Alt+← / Alt+→)
-    ///   - LT/RB = Ctrl/Shift sostenido
-    ///   - RT = Alt+Tab
-    ///   - Stick derecho ↑↓ = volumen, ←→ = media prev/next
-    ///   - L3/R3 = Win+M / Alt+F4
+    ///   - Stick izquierdo mueve el cursor (LB acelera / RB frena: capa FIJA)
+    ///   - X/B = clic izq/der, A/Y = scroll            (fijos en v1)
+    ///   - D-Pad = flechas (con Alt+← / Alt+→)         (fijos en v1)
+    ///   - Stick derecho ↑↓ = volumen, ←→ = media      (fijos en v1)
+    ///   - RT/L3/R3/START/BACK/LB/RB/LT = acciones REMAPEABLES (MouseBindings)
+    ///     Por defecto: RT=Alt+Tab, L3=Win+M, R3=Alt+F4, START=Enter,
+    ///     BACK=Delete, RB=Shift, LT=Ctrl. RB y LB conservan además su
+    ///     función de velocidad de cursor, que no se puede quitar.
     ///
     /// El handler NO decide cuándo se activa Mouse Mode (eso lo hace Controller
     /// con el botón GUIDE). Solo procesa paquetes cuando ya está activo.
@@ -28,9 +30,7 @@ namespace Xbox360WirelessChatpad
         // DEPENDENCIAS
         // =========================================================
 
-        private readonly Action<string> _log;
         private readonly GamepadEmitter _gamepad;
-        private readonly Control _uiInvoker;   // ← NUEVO
 
         // =========================================================
         // ESTADO INTERNO
@@ -50,12 +50,12 @@ namespace Xbox360WirelessChatpad
         private bool _dpadAltLeftHeld;
         private bool _dpadAltRightHeld;
 
-        // Modificadores sostenidos
-        private bool _shiftHeld;      // RB
-        private bool _ctrlHeld;       // LT
-
-        // Alt+Tab
-        private bool _altTabArmed = true;
+        // Bindings remapeables (capa acción). La velocidad del cursor (LB rápido /
+        // RB lento) es capa fija y NO depende de esta tabla.
+        private readonly object _bindingsLock = new object();
+        private MouseBindings _bindings = MouseBindings.CreateDefaults();
+        private readonly Dictionary<MousePadButton, MouseBinding> _heldBindings = new Dictionary<MousePadButton, MouseBinding>();
+        private readonly Dictionary<MousePadButton, bool> _pressLast = new Dictionary<MousePadButton, bool>();
 
         // Volumen (stick derecho Y)
         private const int VOLUME_THRESHOLD = 8000;
@@ -67,15 +67,23 @@ namespace Xbox360WirelessChatpad
         private bool _mediaNextArmed = true;
         private bool _mediaPrevArmed = true;
 
-        // L3 / R3 edge detection
-        private bool _leftThumbLast;
-        private bool _rightThumbLast;
-
         private int _deadzoneL;
         private int _deadzoneR;
 
-        /// <summary>True si Mouse Mode está reteniendo Shift (RB pulsado).</summary>
-        public bool IsShiftHeld => _shiftHeld;
+        /// <summary>True si algún binding sostenido está reteniendo Shift (lo consulta el chatpad).</summary>
+        public bool IsShiftHeld
+        {
+            get
+            {
+                lock (_bindingsLock)
+                {
+                    foreach (var held in _heldBindings.Values)
+                        if (held.Modifier == Keys.Shift || held.Key == Keys.Shift || held.Key == Keys.LShiftKey)
+                            return true;
+                    return false;
+                }
+            }
+        }
 
         // =========================================================
         // CURSOR — el hilo de Mouse Mode lo lee desde Controller
@@ -90,11 +98,9 @@ namespace Xbox360WirelessChatpad
         // =========================================================
         // CONSTRUCTOR
         // =========================================================
-        public MouseModeHandler(GamepadEmitter gamepad, Control uiInvoker, Action<string> log)
+        public MouseModeHandler(GamepadEmitter gamepad)
         {
             _gamepad = gamepad;
-            _uiInvoker = uiInvoker;
-            _log = log ?? (_ => { });
         }
 
         // =========================================================
@@ -110,16 +116,25 @@ namespace Xbox360WirelessChatpad
             ProcessMouseButtons(dataPacket);
             ProcessDpad(dataPacket);
             ProcessCursor(dataPacket);
-            ProcessRightBumper(dataPacket);   
-            ProcessLeftTrigger(dataPacket);
-            ProcessRightTrigger(dataPacket);
+            ProcessBindings(dataPacket);
             ProcessRightStickMedia(dataPacket);
-            ProcessThumbClicks(dataPacket);
 
             // Silenciar el gamepad virtual (no debe emitir nada en Mouse Mode),
             // salvo que un dispositivo DirectInput esté usando este mismo slot.
             if (_gamepad != null && !_gamepad.DiOwned)
                 _gamepad.SilenceAll();
+        }
+
+        /// <summary>Sustituye la tabla de bindings; libera lo que hubiera retenido la anterior.</summary>
+        public void SetBindings(MouseBindings bindings)
+        {
+            if (bindings == null) return;
+            lock (_bindingsLock)
+            {
+                ReleaseHeldBindingsLocked();
+                _bindings = bindings;
+                _pressLast.Clear();
+            }
         }
 
         /// <summary>Actualiza los deadzones aplicados al cursor.</summary>
@@ -142,9 +157,13 @@ namespace Xbox360WirelessChatpad
         /// </summary>
         public void Reset()
         {
-            // Soltar modificadores por si quedaron presionados
-            if (_ctrlHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_CONTROL, true)); _ctrlHeld = false; }
-            if (_shiftHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_LSHIFT, true)); _shiftHeld = false; }
+            // Soltar bindings sostenidos por si quedaron pulsados
+            lock (_bindingsLock)
+            {
+                ReleaseHeldBindingsLocked();
+                _pressLast.Clear();
+            }
+
             if (_dpadAltLeftHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_LEFT, true)); _dpadAltLeftHeld = false; }
             if (_dpadAltRightHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_RIGHT, true)); _dpadAltRightHeld = false; }
 
@@ -159,16 +178,112 @@ namespace Xbox360WirelessChatpad
             if (_rightButtonDown) { Mouse.ButtonUp(Mouse.MouseKeys.Right); _rightButtonDown = false; }
 
             // Resetear arm flags
-            _altTabArmed = true;
             _volumeUpArmed = true;
             _volumeDownArmed = true;
             _mediaNextArmed = true;
             _mediaPrevArmed = true;
-            _leftThumbLast = false;
-            _rightThumbLast = false;
 
             CursorVelocityX = 0;
             CursorVelocityY = 0;
+        }
+
+        // =========================================================
+        // BINDINGS REMAPEABLES
+        // =========================================================
+
+        /// <summary>
+        /// Procesa la capa de acciones remapeables (RT/L3/R3/Start/Back/LB/RB/LT).
+        /// Press = combo una vez por flanco de pulsación; Hold = mantener modificador
+        /// y tecla mientras el botón está pulsado. La velocidad del cursor NO se
+        /// toca aquí: sigue leyendo LB/RB físicos en ProcessCursor.
+        /// </summary>
+        private void ProcessBindings(byte[] dataPacket)
+        {
+            MouseBindings bindings;
+            lock (_bindingsLock) bindings = _bindings;
+
+            foreach (var b in bindings.Items)
+            {
+                if (b.Kind == MouseBindingKind.Disabled) continue;
+
+                bool pressed = MouseBindings.IsButtonPressed(dataPacket, b.Button);
+                bool last;
+                lock (_bindingsLock)
+                    last = _pressLast.TryGetValue(b.Button, out var v) && v;
+
+                if (b.Kind == MouseBindingKind.Press)
+                {
+                    if (pressed && !last)
+                    {
+                        var bCopy = b.Clone();
+                        OnUI(() => NativeInput.PressChord(KeysToVk(bCopy.Modifier), KeysToVk(bCopy.Key)));
+                    }
+                }
+                else // Hold
+                {
+                    if (pressed && !last)
+                    {
+                        var bCopy = b.Clone();
+                        OnUI(() => ApplyHold(bCopy, false));
+                        lock (_bindingsLock) _heldBindings[b.Button] = bCopy;
+                    }
+                    else if (!pressed && last && _heldBindings.ContainsKey(b.Button))
+                    {
+                        var bCopy = _heldBindings[b.Button];
+                        OnUI(() => ApplyHold(bCopy, true));
+                        lock (_bindingsLock) _heldBindings.Remove(b.Button);
+                    }
+                }
+
+                lock (_bindingsLock) _pressLast[b.Button] = pressed;
+            }
+        }
+
+        /// <summary>Mantiene/suelta modificador + tecla de un binding Hold. Debe llamarse desde OnUI.</summary>
+        private void ApplyHold(MouseBinding b, bool release)
+        {
+            if (b.Modifier == Keys.None)
+                NativeInput.SendKey(KeysToVk(b.Key), release);
+            else
+                NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), release);
+        }
+
+        /// <summary>Suelta todos los bindings Hold retenidos. Debe llamarse con _bindingsLock tomado.</summary>
+        private void ReleaseHeldBindingsLocked()
+        {
+            foreach (var kv in _heldBindings)
+            {
+                var b = kv.Value;
+                if (b.Modifier == Keys.None) NativeInput.SendKey(KeysToVk(b.Key), true);
+                else NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), true);
+            }
+            _heldBindings.Clear();
+        }
+
+        private static ushort KeysToVk(Keys k)
+        {
+            switch (k)
+            {
+                case Keys.Control: case Keys.LControlKey: return NativeInput.VK_CONTROL;
+                case Keys.Shift: case Keys.LShiftKey: return NativeInput.VK_LSHIFT;
+                case Keys.Alt: case Keys.LMenu: return NativeInput.VK_MENU;
+                case Keys.LWin: return NativeInput.VK_LWIN;
+                case Keys.Tab: return 0x09;
+                case Keys.Enter: return 0x0D;
+                case Keys.Delete: return 0x2E;
+                case Keys.Space: return 0x20;
+                case Keys.Escape: return 0x1B;
+                case Keys.Back: return 0x08;
+                case Keys.Left: return 0x25;
+                case Keys.Right: return 0x27;
+                case Keys.Up: return 0x26;
+                case Keys.Down: return 0x28;
+                default:
+                    if (k >= Keys.A && k <= Keys.Z) return (ushort)k;          // ASCII mayúscula
+                    if (k >= Keys.D0 && k <= Keys.D9) return (ushort)k;        // ASCII dígito
+                    if (k >= Keys.F1 && k <= Keys.F12) return (ushort)(k - Keys.F1 + 0x70);
+                    return (ushort)k;
+            }
         }
 
         // =========================================================
@@ -282,8 +397,7 @@ namespace Xbox360WirelessChatpad
             else if (_dpadDownSubscribed) { Keyboard.KeyUp(Keys.Down); _dpadDownSubscribed = false; }
         }
 
-        /// <summary>Stick izquierdo mueve el cursor (LB acelera, RB frena).</summary>
-        /// <summary>Stick izquierdo mueve el cursor (LB acelera, RB frena).</summary>
+        /// <summary>Stick izquierdo mueve el cursor. CAPA FIJA: LB acelera, RB frena; no es remapeable.</summary>
         private void ProcessCursor(byte[] dataPacket)
         {
             short leftX = (short)(dataPacket[10] | (dataPacket[11] << 8));
@@ -317,46 +431,6 @@ namespace Xbox360WirelessChatpad
             CursorVelocityX = maxVelocity * leftX / 32767;
             CursorVelocityY = maxVelocity * leftY / 32767;
         }
-        /// <summary>RB = Shift sostenido mientras se pulsa.</summary>
-
-        private void ProcessRightBumper(byte[] dataPacket)
-        {
-            bool pressed = (dataPacket[7] & 0x02) > 0;
-
-            if (pressed)
-            {
-                if (!_shiftHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_LSHIFT, false)); _shiftHeld = true; }
-            }
-            else if (_shiftHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_LSHIFT, true)); _shiftHeld = false; }
-        }
-
-        /// <summary>LT = Control sostenido mientras se pulsa.</summary>
-        private void ProcessLeftTrigger(byte[] dataPacket)
-        {
-            bool pressed = dataPacket[8] >= 50;
-
-            if (pressed)
-            {
-                if (!_ctrlHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_CONTROL, false)); _ctrlHeld = true; }
-            }
-            else if (_ctrlHeld) { OnUI(() => NativeInput.HoldKey(NativeInput.VK_CONTROL, true)); _ctrlHeld = false; }
-        }
-
-        /// <summary>RT = Alt+Tab (una vez por pulsación).</summary>
-        private void ProcessRightTrigger(byte[] dataPacket)
-        {
-            bool pressed = dataPacket[9] >= 50;
-            if (pressed && _altTabArmed)
-            {
-                OnUI(() => NativeInput.PressChord(NativeInput.VK_MENU, NativeInput.VK_TAB));
-                _altTabArmed = false;
-            }
-            else if (!pressed)
-            {
-                _altTabArmed = true;
-            }
-        }
-
         /// <summary>
         /// Stick derecho:
         ///   Y arriba/abajo = volumen
@@ -418,24 +492,5 @@ namespace Xbox360WirelessChatpad
             }
         }
 
-        /// <summary>L3 = Win+M, R3 = Alt+F4 (una vez por pulsación).</summary>
-        private void ProcessThumbClicks(byte[] dataPacket)
-        {
-            bool leftNow = (dataPacket[6] & 0x40) > 0;
-            if (leftNow && !_leftThumbLast)
-            {
-                _log?.Invoke($"[L3] → Win+M");
-                OnUI(() => NativeInput.PressChord(NativeInput.VK_LWIN, NativeInput.VK_M));
-            }
-            _leftThumbLast = leftNow;
-
-            bool rightNow = (dataPacket[6] & 0x80) > 0;
-            if (rightNow && !_rightThumbLast)
-            {
-                _log?.Invoke($"[R3] → Alt+F4");
-                OnUI(() => NativeInput.PressChord(NativeInput.VK_MENU, NativeInput.VK_F4));
-            }
-            _rightThumbLast = rightNow;
-        }
     }
 }

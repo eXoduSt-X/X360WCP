@@ -298,5 +298,17 @@ namespace Xbox360WirelessChatpad.Properties {
                 this["ctrl1StartKey"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string mouseBindings {
+            get {
+                return ((string)(this["mouseBindings"]));
+            }
+            set {
+                this["mouseBindings"] = value;
+            }
+        }
     }
 }
