@@ -17,6 +17,8 @@
     <Product>Xbox 360 Wireless Chatpad (WPF)</Product>
     <AssemblyTitle>Xbox 360 Wireless Chatpad</AssemblyTitle>
     <Company>SkyAg</Company>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
