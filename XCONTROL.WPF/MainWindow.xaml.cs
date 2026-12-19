@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Windows;
+using System.Windows.Interop;
 // Alias para usar NotifyIcon/ContextMenuStrip de WinForms sin chocar con los tipos de WPF.
 using WinForms = System.Windows.Forms;
 
@@ -18,6 +22,11 @@ namespace Xbox360WirelessChatpad
         private readonly GamepadEmitter[] virtualPads = new GamepadEmitter[4];
         private Receiver xboxReceiver;
         private AppSettings _settings;
+
+        // Puente DirectInput -> XInput (mandos no-Xbox) y mapeo de dispositivos.
+        private DIBridge diBridge;
+        private int[] _wirelessSlots = { 0, 1, 2, 3 };
+        private List<DIBridge.DeviceMapping> _diMappings = new List<DIBridge.DeviceMapping>();
 
         // Bandeja vía NotifyIcon de WinForms (WPF no trae icono de bandeja nativo).
         private WinForms.NotifyIcon _trayIcon;
@@ -53,6 +62,9 @@ namespace Xbox360WirelessChatpad
                     xboxControllers[i].deadzoneR = (int)Math.Round(cs.DeadzoneR * 327.67);
                 }
 
+                // Cargar el mapeo de dispositivos (slots wireless + DirectInput) desde devices.txt.
+                LoadDeviceConfig();
+
                 // Crear los 4 pads virtuales una sola vez, en orden estable.
                 for (int i = 0; i < virtualPads.Length; i++)
                 {
@@ -68,9 +80,13 @@ namespace Xbox360WirelessChatpad
                     }
                 }
 
-                // Asociar cada mando wireless a su slot virtual (mapeo identidad por ahora).
+                // Asociar cada mando wireless a su slot virtual asignado.
                 for (int i = 0; i < xboxControllers.Length; i++)
-                    xboxControllers[i].BindGamepad(virtualPads[i], i + 1, i);
+                {
+                    int slot = (i < _wirelessSlots.Length) ? _wirelessSlots[i] : i;
+                    GamepadEmitter g = (slot >= 0 && slot < virtualPads.Length) ? virtualPads[slot] : null;
+                    xboxControllers[i].BindGamepad(g, i + 1, slot);
+                }
 
                 // Aplicar el Mouse Mode guardado (después de BindGamepad, que crea el handler).
                 for (int i = 0; i < xboxControllers.Length; i++)
@@ -78,6 +94,22 @@ namespace Xbox360WirelessChatpad
 
                 xboxReceiver = new Receiver(xboxControllers, this);
                 xboxReceiver.connectReceiver();
+
+                // Puente DirectInput -> XInput (mandos no-Xbox). Usa el handle de la
+                // ventana WPF para los mensajes de DispositivoDirectInput.
+                try
+                {
+                    var helper = new WindowInteropHelper(this);
+                    helper.EnsureHandle();
+                    diBridge = new DIBridge(helper.Handle, IsVirtualSlotBusy, EmitterForVirtualSlot, Log);
+                    diBridge.SetMappings(_diMappings);
+                    diBridge.Start();
+                }
+                catch (Exception ex)
+                {
+                    diBridge = null;
+                    Log("WARN: DIBridge no disponible: " + ex.Message);
+                }
             }
             catch (Exception ex)
             {
@@ -96,7 +128,8 @@ namespace Xbox360WirelessChatpad
                 return;
             }
 
-            // Salida real: libera receptor, pads virtuales y bandeja.
+            // Salida real: libera DIBridge, receptor, pads virtuales y bandeja.
+            try { diBridge?.Stop(); } catch { }
             try { xboxReceiver?.killReceiver(); } catch { }
             for (int i = 0; i < virtualPads.Length; i++)
             {
@@ -250,6 +283,174 @@ namespace Xbox360WirelessChatpad
                 _settings.Save();
             }
             Log("Bindings de Mouse Mode guardados y aplicados.");
+        }
+
+        // =========================================================
+        // DIBridge: mapeo de dispositivos (wireless slots + DirectInput)
+        // =========================================================
+
+        /// <summary>Copia de los slots virtuales asignados a cada receptor wireless (-1 = sin asignar).</summary>
+        internal int[] WirelessSlots { get { return (int[])_wirelessSlots.Clone(); } }
+
+        private string DeviceConfigPath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "devices.txt"); }
+        }
+
+        private bool IsVirtualSlotBusy(int slot)
+        {
+            var c = xboxControllers.FirstOrDefault(x => x != null && x.VirtualSlot == slot);
+            return c != null && c.controllerAttached && !c.mouseModeFlag;
+        }
+
+        private GamepadEmitter EmitterForVirtualSlot(int slot)
+        {
+            if (slot < 0 || slot >= virtualPads.Length) return null;
+            return virtualPads[slot];
+        }
+
+        private void LoadDeviceConfig()
+        {
+            _wirelessSlots = new[] { 0, 1, 2, 3 };
+            var maps = new Dictionary<Guid, DIBridge.DeviceMapping>();
+            try
+            {
+                string path = DeviceConfigPath;
+                if (File.Exists(path))
+                {
+                    foreach (string raw in File.ReadAllLines(path))
+                    {
+                        string line = (raw ?? "").Trim();
+                        if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";")) continue;
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string key = line.Substring(0, eq).Trim();
+                        string val = line.Substring(eq + 1).Trim();
+
+                        if (string.Equals(key, "auto", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        if (key.StartsWith("wireless.", StringComparison.OrdinalIgnoreCase) &&
+                            key.EndsWith(".slot", StringComparison.OrdinalIgnoreCase))
+                        {
+                            const string prefix = "wireless.";
+                            const string suffix = ".slot";
+                            int numLen = key.Length - prefix.Length - suffix.Length;
+                            if (numLen <= 0) continue;
+                            int n;
+                            if (!int.TryParse(key.Substring(prefix.Length, numLen), out n) || n < 1 || n > 4) continue;
+                            int s;
+                            if (!int.TryParse(val, out s)) continue;
+                            _wirelessSlots[n - 1] = (s >= 0 && s < 4) ? s : -1;
+                            continue;
+                        }
+
+                        if (key.StartsWith("di.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int lastDot = key.LastIndexOf('.');
+                            if (lastDot <= 3) continue;
+                            string guidPart = key.Substring(3, lastDot - 3);
+                            string prop = key.Substring(lastDot + 1);
+                            Guid id;
+                            if (!Guid.TryParse(guidPart, out id)) continue;
+                            DIBridge.DeviceMapping m;
+                            if (!maps.TryGetValue(id, out m))
+                            {
+                                m = new DIBridge.DeviceMapping { Id = id };
+                                maps[id] = m;
+                            }
+                            if (string.Equals(prop, "slot", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int s;
+                                if (int.TryParse(val, out s)) m.Slot = (s >= 0 && s < 4) ? s : -1;
+                            }
+                            else if (string.Equals(prop, "preset", StringComparison.OrdinalIgnoreCase))
+                                m.Preset = val;
+                            else if (string.Equals(prop, "deadzone", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int d;
+                                if (int.TryParse(val, out d)) m.Deadzone = Math.Max(0, Math.Min(40, d));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("WARN: no se pudo leer devices.txt: " + ex.Message);
+            }
+
+            // Evitar dos receptores wireless en el mismo slot virtual.
+            var used = new HashSet<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int s = _wirelessSlots[i];
+                if (s >= 0 && !used.Add(s)) _wirelessSlots[i] = -1;
+            }
+            _diMappings = maps.Values.ToList();
+        }
+
+        private void SaveDeviceConfig()
+        {
+            try
+            {
+                var lines = new List<string>
+                {
+                    "# XCONTROL - mapeo de mandos",
+                    "# slot 0..3 = XInput 1..4; -1 = sin asignar",
+                    "auto=0"
+                };
+                for (int i = 0; i < 4; i++)
+                    lines.Add("wireless." + (i + 1) + ".slot=" + _wirelessSlots[i]);
+                if (diBridge != null)
+                {
+                    foreach (var m in diBridge.GetMappings().OrderBy(x => x.Id.ToString()))
+                    {
+                        string id = m.Id.ToString("D");
+                        string preset = string.IsNullOrWhiteSpace(m.Preset) ? "generic" : m.Preset.Trim();
+                        lines.Add("di." + id + ".slot=" + m.Slot);
+                        lines.Add("di." + id + ".preset=" + preset);
+                        lines.Add("di." + id + ".deadzone=" + m.Deadzone);
+                    }
+                }
+                File.WriteAllLines(DeviceConfigPath, lines);
+                Log("Configuración de mandos guardada en devices.txt.");
+            }
+            catch (Exception ex)
+            {
+                Log("WARN: no se pudo guardar devices.txt: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Aplica el mapeo elegido en el selector. wirelessSlots[i] es el slot virtual
+        /// (0-3) del receptor inalámbrico i+1 (-1 = sin asignar). Lo llamará el selector.
+        /// </summary>
+        internal void ApplyControllerMapping(int[] wirelessSlots, List<DIBridge.DeviceMapping> mappings)
+        {
+            if (wirelessSlots == null || wirelessSlots.Length < 4) return;
+
+            var sanitized = new int[4];
+            var used = new HashSet<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int s = wirelessSlots[i];
+                if (s < 0 || s >= 4 || !used.Add(s)) sanitized[i] = -1;
+                else sanitized[i] = s;
+            }
+            _wirelessSlots = sanitized;
+
+            for (int i = 0; i < xboxControllers.Length; i++)
+            {
+                int slot = _wirelessSlots[i];
+                GamepadEmitter g = (slot >= 0 && slot < virtualPads.Length) ? virtualPads[slot] : null;
+                xboxControllers[i].BindGamepad(g, i + 1, slot);
+            }
+
+            if (diBridge != null)
+                diBridge.SetMappings(mappings ?? new List<DIBridge.DeviceMapping>());
+
+            SaveDeviceConfig();
+            Log("Mapeo de mandos aplicado.");
         }
     }
 }
