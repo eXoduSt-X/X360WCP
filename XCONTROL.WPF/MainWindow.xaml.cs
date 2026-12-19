@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 // Alias para usar NotifyIcon/ContextMenuStrip de WinForms sin chocar con los tipos de WPF.
 using WinForms = System.Windows.Forms;
 
@@ -27,6 +29,23 @@ namespace Xbox360WirelessChatpad
         private DIBridge diBridge;
         private int[] _wirelessSlots = { 0, 1, 2, 3 };
         private List<DIBridge.DeviceMapping> _diMappings = new List<DIBridge.DeviceMapping>();
+
+        // UI: filas de estado/ajustes por mando.
+        private readonly ControllerRow[] _controllerRows = new ControllerRow[4];
+        private bool _populatingUi;
+
+        private sealed class ControllerRow
+        {
+            public int Index;
+            public TextBlock Status;
+            public TextBlock Mode;
+            public ComboBox Keyboard;
+            public CheckBox Trigger;
+            public Slider DeadzoneL;
+            public TextBlock DeadzoneLValue;
+            public Slider DeadzoneR;
+            public TextBlock DeadzoneRValue;
+        }
 
         // Bandeja vía NotifyIcon de WinForms (WPF no trae icono de bandeja nativo).
         private WinForms.NotifyIcon _trayIcon;
@@ -92,6 +111,10 @@ namespace Xbox360WirelessChatpad
                 for (int i = 0; i < xboxControllers.Length; i++)
                     xboxControllers[i].SetInitialMouseMode(_settings.Controllers[i].MouseMode);
 
+                // Construir la UI por mando y reflejar el estado/ajustes actuales.
+                BuildControllerRows();
+                ReflectStateInUi();
+
                 xboxReceiver = new Receiver(xboxControllers, this);
                 xboxReceiver.connectReceiver();
 
@@ -123,12 +146,14 @@ namespace Xbox360WirelessChatpad
             {
                 // Botón X: minimizar a la bandeja en vez de salir (la app sigue viva).
                 e.Cancel = true;
+                SaveSettings();   // persiste deadzone/ajustes antes de achicar a la bandeja
                 Hide();
                 ShowInTaskbar = false;
                 return;
             }
 
             // Salida real: libera DIBridge, receptor, pads virtuales y bandeja.
+            SaveSettings();
             try { diBridge?.Stop(); } catch { }
             try { xboxReceiver?.killReceiver(); } catch { }
             for (int i = 0; i < virtualPads.Length; i++)
@@ -214,13 +239,22 @@ namespace Xbox360WirelessChatpad
             else Dispatcher.BeginInvoke(new Action(Append));
         }
 
-        public void ControllerConnected(int controllerNumber) => Log("C" + controllerNumber + " conectado.");
+        public void ControllerConnected(int controllerNumber)
+        {
+            Log("C" + controllerNumber + " conectado.");
+            UpdateControllerStatus(controllerNumber - 1, true);
+        }
 
-        public void ControllerDisconnected(int controllerNumber) => Log("C" + controllerNumber + " desconectado.");
+        public void ControllerDisconnected(int controllerNumber)
+        {
+            Log("C" + controllerNumber + " desconectado.");
+            UpdateControllerStatus(controllerNumber - 1, false);
+        }
 
         public void MouseModeChanged(int controllerNumber, bool active)
         {
             Log("C" + controllerNumber + " Mouse Mode " + (active ? "ON" : "OFF") + ".");
+            UpdateControllerMode(controllerNumber - 1, active);
             // Persiste la preferencia de Mouse Mode por mando.
             if (_settings != null && controllerNumber >= 1 && controllerNumber <= _settings.Controllers.Length)
             {
@@ -299,6 +333,191 @@ namespace Xbox360WirelessChatpad
                 _settings.Save();
             }
             Log("Bindings de Mouse Mode guardados y aplicados.");
+        }
+
+        // =========================================================
+        // UI: filas de estado/ajustes por mando
+        // =========================================================
+
+        private static readonly string[] KeyboardLayouts = { "Q W E R T Y", "Q W E R T Z", "A Z E R T Y" };
+
+        private void BuildControllerRows()
+        {
+            controllersPanel.Children.Clear();
+
+            for (int i = 0; i < 4; i++)
+            {
+                var row = new ControllerRow { Index = i };
+                _controllerRows[i] = row;
+
+                var card = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0x40, 0x43)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+
+                var grid = new Grid();
+                grid.RowDefinitions.Add(new RowDefinition());
+                grid.RowDefinitions.Add(new RowDefinition());
+                grid.RowDefinitions.Add(new RowDefinition());
+
+                // Cabecera: título + estado + modo
+                var header = new StackPanel { Orientation = Orientation.Horizontal };
+                header.Children.Add(new TextBlock { Text = "Mando " + (i + 1), FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+                row.Status = new TextBlock { Text = "Desconectado", Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(0x9D, 0x9D, 0x9D)) };
+                row.Mode = new TextBlock { Text = "Gamepad", Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x4E, 0xC9, 0xB0)) };
+                header.Children.Add(row.Status);
+                header.Children.Add(row.Mode);
+                Grid.SetRow(header, 0);
+                grid.Children.Add(header);
+
+                // Teclado + gatillos
+                var opts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+                opts.Children.Add(new TextBlock { Text = "Teclado:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+                row.Keyboard = new ComboBox { Width = 120 };
+                foreach (var k in KeyboardLayouts) row.Keyboard.Items.Add(k);
+                row.Keyboard.SelectionChanged += (s, e) => OnKeyboardChanged(row);
+                opts.Children.Add(row.Keyboard);
+                row.Trigger = new CheckBox { Content = "Gatillos como botón", Margin = new Thickness(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(0xE3, 0xE3, 0xE3)) };
+                row.Trigger.Checked += (s, e) => OnTriggerChanged(row);
+                row.Trigger.Unchecked += (s, e) => OnTriggerChanged(row);
+                opts.Children.Add(row.Trigger);
+                Grid.SetRow(opts, 1);
+                grid.Children.Add(opts);
+
+                // Deadzones
+                var dz = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+                dz.Children.Add(new TextBlock { Text = "Deadzone IZQ:", VerticalAlignment = VerticalAlignment.Center, Width = 100 });
+                row.DeadzoneL = new Slider { Width = 150, Minimum = 0, Maximum = 100, Value = 30, VerticalAlignment = VerticalAlignment.Center };
+                row.DeadzoneL.ValueChanged += (s, e) => OnDeadzoneChanged(row, true);
+                dz.Children.Add(row.DeadzoneL);
+                row.DeadzoneLValue = new TextBlock { Text = "30", Width = 28, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                dz.Children.Add(row.DeadzoneLValue);
+                dz.Children.Add(new TextBlock { Text = "DER:", VerticalAlignment = VerticalAlignment.Center, Width = 34, Margin = new Thickness(14, 0, 0, 0) });
+                row.DeadzoneR = new Slider { Width = 150, Minimum = 0, Maximum = 100, Value = 30, VerticalAlignment = VerticalAlignment.Center };
+                row.DeadzoneR.ValueChanged += (s, e) => OnDeadzoneChanged(row, false);
+                dz.Children.Add(row.DeadzoneR);
+                row.DeadzoneRValue = new TextBlock { Text = "30", Width = 28, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                dz.Children.Add(row.DeadzoneRValue);
+                Grid.SetRow(dz, 2);
+                grid.Children.Add(dz);
+
+                card.Child = grid;
+                controllersPanel.Children.Add(card);
+            }
+        }
+
+        /// <summary>Refleja en la UI los settings/estado actuales (sin disparar los manejadores de cambio).</summary>
+        private void ReflectStateInUi()
+        {
+            _populatingUi = true;
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var row = _controllerRows[i];
+                    if (row == null) continue;
+                    var cs = (_settings != null && i < _settings.Controllers.Length) ? _settings.Controllers[i] : new ControllerSettings();
+
+                    int kbIdx = Array.IndexOf(KeyboardLayouts, cs.KeyboardType);
+                    row.Keyboard.SelectedIndex = kbIdx >= 0 ? kbIdx : 0;
+                    row.Trigger.IsChecked = cs.TriggerAsButton;
+                    row.DeadzoneL.Value = ClampDeadzonePct(cs.DeadzoneL);
+                    row.DeadzoneR.Value = ClampDeadzonePct(cs.DeadzoneR);
+                    row.DeadzoneLValue.Text = ((int)Math.Round(row.DeadzoneL.Value)).ToString();
+                    row.DeadzoneRValue.Text = ((int)Math.Round(row.DeadzoneR.Value)).ToString();
+
+                    var ctrl = xboxControllers[i];
+                    UpdateControllerStatus(i, ctrl != null && ctrl.controllerAttached);
+                    UpdateControllerMode(i, ctrl != null && ctrl.mouseModeFlag);
+                }
+            }
+            finally { _populatingUi = false; }
+        }
+
+        private static int ClampDeadzonePct(int v) { if (v < 0) return 0; if (v > 100) return 100; return v; }
+
+        private void OnKeyboardChanged(ControllerRow row)
+        {
+            if (_populatingUi) return;
+            var kb = row.Keyboard.SelectedItem as string;
+            xboxControllers[row.Index]?.configureChatpad(kb);
+            if (_settings != null && row.Index < _settings.Controllers.Length)
+                _settings.Controllers[row.Index].KeyboardType = kb;
+            SaveSettings();
+        }
+
+        private void OnTriggerChanged(ControllerRow row)
+        {
+            if (_populatingUi) return;
+            bool trig = row.Trigger.IsChecked == true;
+            xboxControllers[row.Index]?.configureGamepad(trig);
+            if (_settings != null && row.Index < _settings.Controllers.Length)
+                _settings.Controllers[row.Index].TriggerAsButton = trig;
+            SaveSettings();
+        }
+
+        private void OnDeadzoneChanged(ControllerRow row, bool isL)
+        {
+            if (_populatingUi) return;
+            int value = (int)Math.Round(isL ? row.DeadzoneL.Value : row.DeadzoneR.Value);
+            if (isL) row.DeadzoneLValue.Text = value.ToString();
+            else row.DeadzoneRValue.Text = value.ToString();
+
+            var ctrl = xboxControllers[row.Index];
+            if (ctrl != null)
+            {
+                if (isL) ctrl.deadzoneL = (int)Math.Round(value * 327.67);
+                else ctrl.deadzoneR = (int)Math.Round(value * 327.67);
+            }
+            if (_settings != null && row.Index < _settings.Controllers.Length)
+            {
+                if (isL) _settings.Controllers[row.Index].DeadzoneL = value;
+                else _settings.Controllers[row.Index].DeadzoneR = value;
+            }
+            // El deadzone se persiste al cerrar/achicar (evita guardar en cada tick del slider).
+        }
+
+        private void SaveSettings()
+        {
+            try { _settings?.Save(); }
+            catch (Exception ex) { AppLog.Write("MainWindow", ex, "No se pudieron guardar los settings"); }
+        }
+
+        private void UpdateControllerStatus(int index, bool connected)
+        {
+            if (index < 0 || index >= _controllerRows.Length) return;
+            void Apply()
+            {
+                var row = _controllerRows[index];
+                if (row == null || row.Status == null) return;
+                row.Status.Text = connected ? "Conectado" : "Desconectado";
+                row.Status.Foreground = new SolidColorBrush(connected
+                    ? Color.FromRgb(0x98, 0xC9, 0x7F)
+                    : Color.FromRgb(0x9D, 0x9D, 0x9D));
+            }
+            if (Dispatcher.CheckAccess()) Apply();
+            else Dispatcher.BeginInvoke(new Action(Apply));
+        }
+
+        private void UpdateControllerMode(int index, bool mouseMode)
+        {
+            if (index < 0 || index >= _controllerRows.Length) return;
+            void Apply()
+            {
+                var row = _controllerRows[index];
+                if (row == null || row.Mode == null) return;
+                row.Mode.Text = mouseMode ? "Mouse Mode" : "Gamepad";
+                row.Mode.Foreground = new SolidColorBrush(mouseMode
+                    ? Color.FromRgb(0xE5, 0xC0, 0x7B)
+                    : Color.FromRgb(0x4E, 0xC9, 0xB0));
+            }
+            if (Dispatcher.CheckAccess()) Apply();
+            else Dispatcher.BeginInvoke(new Action(Apply));
         }
 
         // =========================================================
