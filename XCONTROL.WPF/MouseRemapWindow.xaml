@@ -1,0 +1,30 @@
+<Window x:Class="Xbox360WirelessChatpad.MouseRemapWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Remapeo modo ratón" Height="540" Width="800"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="10">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Acciones SOLO en Mouse Mode. LB acelera y RB frena el cursor SIEMPRE (capa fija); además pueden llevar una acción aparte. Los combos D-Pad Arriba+Izq/Der = Alt+←/→ son fijos. El stick derecho (volumen/media) y GUIDE no se remapean."/>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0" HorizontalAlignment="Right">
+            <Button Content="Añadir binding…" Width="120" Margin="0,0,8,0" Click="AddButton_Click"/>
+            <Button Content="Restablecer defaults" Width="150" Margin="0,0,8,0" Click="ResetButton_Click"/>
+            <Button Content="Guardar y aplicar" Width="140" IsDefault="True" Click="SaveButton_Click"/>
+        </StackPanel>
+
+        <Border DockPanel.Dock="Top" BorderBrush="#FF3C4043" BorderThickness="0,0,0,1" Padding="0,0,0,4" Margin="0,0,0,4">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Botón" Width="105" Margin="0,0,4,0"/>
+                <TextBlock Text="Tipo" Width="105" Margin="0,0,4,0"/>
+                <TextBlock Text="Mod." Width="85" Margin="0,0,4,0"/>
+                <TextBlock Text="Tecla" Width="105" Margin="0,0,4,0"/>
+                <TextBlock Text="Acción"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="rowsPanel"/>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

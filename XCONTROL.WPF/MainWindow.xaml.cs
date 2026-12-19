@@ -152,5 +152,29 @@ namespace Xbox360WirelessChatpad
             catch { }
             return false;
         }
+
+        // =========================================================
+        // Entrada de remapeo + aplicar/guardar bindings
+        // =========================================================
+
+        private void RemapMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new MouseRemapWindow(this) { Owner = this };
+            win.ShowDialog();
+        }
+
+        /// <summary>Aplica los bindings a todos los mandos y los persiste en Settings.</summary>
+        internal void ApplyAndSaveMouseBindings(MouseBindings bindings)
+        {
+            GlobalMouseBindings = bindings;
+            for (int i = 0; i < xboxControllers.Length; i++)
+                xboxControllers[i]?.SetMouseBindings(bindings);
+            if (_settings != null)
+            {
+                _settings.MouseBindings = bindings.Serialize();
+                _settings.Save();
+            }
+            Log("Bindings de Mouse Mode guardados y aplicados.");
+        }
     }
 }

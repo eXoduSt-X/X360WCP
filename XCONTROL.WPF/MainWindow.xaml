@@ -4,6 +4,11 @@
         Title="XCONTROL (WPF)" Height="480" Width="720"
         WindowStartupLocation="CenterScreen">
     <DockPanel Margin="8">
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="Mandos">
+                <MenuItem Header="Remapeo modo ratón..." Click="RemapMenuItem_Click"/>
+            </MenuItem>
+        </Menu>
         <TextBlock DockPanel.Dock="Top" Text="Xbox 360 Wireless Chatpad — WPF (funcional)"
                    FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
         <TextBox x:Name="logBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
