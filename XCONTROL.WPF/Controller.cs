@@ -1044,6 +1044,18 @@ namespace Xbox360WirelessChatpad
             }
         }
 
+        /// <summary>
+        /// Aplica el estado inicial de Mouse Mode cargado desde Settings al arrancar.
+        /// A diferencia de toggleMouseMode, NO vibra ni notifica al host (no es una acción
+        /// del usuario). Debe llamarse después de BindGamepad (que crea el handler).
+        /// </summary>
+        public void SetInitialMouseMode(bool enabled)
+        {
+            mouseModeFlag = enabled;
+            if (enabled)
+                startMouseMode();
+        }
+
         private void LiberarEstadoMouseMode()
         {
             // Suelta modificadores, flechas, clics y resetea los flags del handler

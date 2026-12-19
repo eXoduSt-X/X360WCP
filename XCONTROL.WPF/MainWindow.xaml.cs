@@ -15,6 +15,7 @@ namespace Xbox360WirelessChatpad
         private readonly Controller[] xboxControllers = new Controller[4];
         private readonly GamepadEmitter[] virtualPads = new GamepadEmitter[4];
         private Receiver xboxReceiver;
+        private AppSettings _settings;
 
         // Tabla global de bindings de Mouse Mode (compartida por los mandos).
         internal static MouseBindings GlobalMouseBindings = MouseBindings.CreateDefaults();
@@ -30,17 +31,18 @@ namespace Xbox360WirelessChatpad
         {
             try
             {
+                _settings = AppSettings.Load();
+                GlobalMouseBindings = MouseBindings.Parse(_settings.MouseBindings);
+
                 for (int i = 0; i < xboxControllers.Length; i++)
                 {
                     xboxControllers[i] = new Controller(this);
-                    // Defaults equivalentes a WinForms (más adelante vendrán de Settings):
-                    //  - configureChatpad es OBLIGATORIO: sin layout, el chatpad no mapea teclas.
-                    //  - configureGamepad(true): gatillos como botón (default WinForms).
-                    //  - deadzone 30% del rango (30 * 327.67), igual que el default de WinForms.
-                    xboxControllers[i].configureChatpad("Q W E R T Y");
-                    xboxControllers[i].configureGamepad(true);
-                    xboxControllers[i].deadzoneL = (int)Math.Round(30 * 327.67);
-                    xboxControllers[i].deadzoneR = (int)Math.Round(30 * 327.67);
+                    var cs = _settings.Controllers[i];
+                    // configureChatpad es OBLIGATORIO: sin layout, el chatpad no mapea teclas.
+                    xboxControllers[i].configureChatpad(cs.KeyboardType);
+                    xboxControllers[i].configureGamepad(cs.TriggerAsButton);
+                    xboxControllers[i].deadzoneL = (int)Math.Round(cs.DeadzoneL * 327.67);
+                    xboxControllers[i].deadzoneR = (int)Math.Round(cs.DeadzoneR * 327.67);
                 }
 
                 // Crear los 4 pads virtuales una sola vez, en orden estable.
@@ -61,6 +63,10 @@ namespace Xbox360WirelessChatpad
                 // Asociar cada mando wireless a su slot virtual (mapeo identidad por ahora).
                 for (int i = 0; i < xboxControllers.Length; i++)
                     xboxControllers[i].BindGamepad(virtualPads[i], i + 1, i);
+
+                // Aplicar el Mouse Mode guardado (después de BindGamepad, que crea el handler).
+                for (int i = 0; i < xboxControllers.Length; i++)
+                    xboxControllers[i].SetInitialMouseMode(_settings.Controllers[i].MouseMode);
 
                 xboxReceiver = new Receiver(xboxControllers, this);
                 xboxReceiver.connectReceiver();
@@ -100,8 +106,16 @@ namespace Xbox360WirelessChatpad
 
         public void ControllerDisconnected(int controllerNumber) => Log("C" + controllerNumber + " desconectado.");
 
-        public void MouseModeChanged(int controllerNumber, bool active) =>
+        public void MouseModeChanged(int controllerNumber, bool active)
+        {
             Log("C" + controllerNumber + " Mouse Mode " + (active ? "ON" : "OFF") + ".");
+            // Persiste la preferencia de Mouse Mode por mando.
+            if (_settings != null && controllerNumber >= 1 && controllerNumber <= _settings.Controllers.Length)
+            {
+                _settings.Controllers[controllerNumber - 1].MouseMode = active;
+                _settings.Save();
+            }
+        }
 
         // Implementación explícita: MouseBindings es internal y MainWindow es public,
         // así se evita exponer el tipo interno en la superficie pública de la ventana.
