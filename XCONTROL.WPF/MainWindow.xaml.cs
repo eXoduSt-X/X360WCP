@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+// Alias para usar NotifyIcon/ContextMenuStrip de WinForms sin chocar con los tipos de WPF.
+using WinForms = System.Windows.Forms;
 
 namespace Xbox360WirelessChatpad
 {
@@ -17,12 +19,18 @@ namespace Xbox360WirelessChatpad
         private Receiver xboxReceiver;
         private AppSettings _settings;
 
+        // Bandeja vía NotifyIcon de WinForms (WPF no trae icono de bandeja nativo).
+        private WinForms.NotifyIcon _trayIcon;
+        private WinForms.ContextMenuStrip _trayMenu;
+        private bool _allowExit;
+
         // Tabla global de bindings de Mouse Mode (compartida por los mandos).
         internal static MouseBindings GlobalMouseBindings = MouseBindings.CreateDefaults();
 
         public MainWindow()
         {
             InitializeComponent();
+            InitTray();
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
         }
@@ -79,12 +87,79 @@ namespace Xbox360WirelessChatpad
 
         private void MainWindow_Closing(object sender, CancelEventArgs e)
         {
+            if (!_allowExit)
+            {
+                // Botón X: minimizar a la bandeja en vez de salir (la app sigue viva).
+                e.Cancel = true;
+                Hide();
+                ShowInTaskbar = false;
+                return;
+            }
+
+            // Salida real: libera receptor, pads virtuales y bandeja.
             try { xboxReceiver?.killReceiver(); } catch { }
             for (int i = 0; i < virtualPads.Length; i++)
             {
                 try { virtualPads[i]?.Dispose(); } catch { }
                 virtualPads[i] = null;
             }
+            try
+            {
+                if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; }
+            }
+            catch { }
+        }
+
+        // =========================================================
+        // Bandeja (NotifyIcon de WinForms; WPF no trae icono nativo)
+        // =========================================================
+
+        private void InitTray()
+        {
+            _trayMenu = new WinForms.ContextMenuStrip();
+
+            var showItem = new WinForms.ToolStripMenuItem("Mostrar");
+            showItem.Click += (s, e) => RestoreFromTray();
+
+            var remapItem = new WinForms.ToolStripMenuItem("Remapeo modo ratón...");
+            remapItem.Click += (s, e) =>
+            {
+                var win = new MouseRemapWindow(this) { Owner = this };
+                win.ShowDialog();
+            };
+
+            var exitItem = new WinForms.ToolStripMenuItem("Salir");
+            exitItem.Click += (s, e) => { _allowExit = true; Close(); };
+
+            _trayMenu.Items.Add(showItem);
+            _trayMenu.Items.Add(remapItem);
+            _trayMenu.Items.Add(new WinForms.ToolStripSeparator());
+            _trayMenu.Items.Add(exitItem);
+
+            try
+            {
+                _trayIcon = new WinForms.NotifyIcon
+                {
+                    Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath)
+                           ?? System.Drawing.SystemIcons.Application,
+                    Text = "Xbox 360 Wireless Chatpad (XCONTROL)",
+                    Visible = true,
+                    ContextMenuStrip = _trayMenu
+                };
+                _trayIcon.DoubleClick += (s, e) => RestoreFromTray();
+            }
+            catch
+            {
+                _trayIcon = null;
+            }
+        }
+
+        private void RestoreFromTray()
+        {
+            Show();
+            ShowInTaskbar = true;
+            WindowState = WindowState.Normal;
+            Activate();
         }
 
         // =========================================================
