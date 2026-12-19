@@ -6,6 +6,7 @@
     <DockPanel Margin="8">
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="Mandos">
+                <MenuItem Header="Selector de mandos / XInput..." Click="ControllerSelectorMenuItem_Click"/>
                 <MenuItem Header="Remapeo modo ratón..." Click="RemapMenuItem_Click"/>
             </MenuItem>
         </Menu>

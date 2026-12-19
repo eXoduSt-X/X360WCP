@@ -154,6 +154,9 @@ namespace Xbox360WirelessChatpad
             var showItem = new WinForms.ToolStripMenuItem("Mostrar");
             showItem.Click += (s, e) => RestoreFromTray();
 
+            var selectorItem = new WinForms.ToolStripMenuItem("Mandos / XInput...");
+            selectorItem.Click += (s, e) => ShowControllerSelector();
+
             var remapItem = new WinForms.ToolStripMenuItem("Remapeo modo ratón...");
             remapItem.Click += (s, e) =>
             {
@@ -165,6 +168,7 @@ namespace Xbox360WirelessChatpad
             exitItem.Click += (s, e) => { _allowExit = true; Close(); };
 
             _trayMenu.Items.Add(showItem);
+            _trayMenu.Items.Add(selectorItem);
             _trayMenu.Items.Add(remapItem);
             _trayMenu.Items.Add(new WinForms.ToolStripSeparator());
             _trayMenu.Items.Add(exitItem);
@@ -271,6 +275,18 @@ namespace Xbox360WirelessChatpad
             win.ShowDialog();
         }
 
+        private void ControllerSelectorMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            ShowControllerSelector();
+        }
+
+        /// <summary>Abre el selector de mandos / XInput (lo usa también la bandeja).</summary>
+        internal void ShowControllerSelector()
+        {
+            var win = new ControllerSelectorWindow(this) { Owner = this };
+            win.ShowDialog();
+        }
+
         /// <summary>Aplica los bindings a todos los mandos y los persiste en Settings.</summary>
         internal void ApplyAndSaveMouseBindings(MouseBindings bindings)
         {
@@ -291,6 +307,12 @@ namespace Xbox360WirelessChatpad
 
         /// <summary>Copia de los slots virtuales asignados a cada receptor wireless (-1 = sin asignar).</summary>
         internal int[] WirelessSlots { get { return (int[])_wirelessSlots.Clone(); } }
+
+        /// <summary>Mandos wireless (los usa el selector de mandos).</summary>
+        internal Controller[] Controllers => xboxControllers;
+
+        /// <summary>Puente DirectInput (lo usa el selector de mandos).</summary>
+        internal DIBridge DiBridge => diBridge;
 
         private string DeviceConfigPath
         {

@@ -1,0 +1,29 @@
+<Window x:Class="Xbox360WirelessChatpad.ControllerSelectorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="XCONTROL - Mandos / XInput" Height="440" Width="820"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="#FF505050"
+                   Text="Elige qué mando físico ocupa cada XInput virtual. El wireless tiene prioridad en modo gamepad. Los DirectInput solo se asignan manualmente aquí; no hay autoasignación."/>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="slotsPanel"/>
+        </ScrollViewer>
+
+        <TextBlock x:Name="statusText" Grid.Row="2" Margin="0,8,0,0" Foreground="Gray" TextWrapping="Wrap"/>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Actualizar" Width="95" Margin="0,0,8,0" Click="Refresh_Click"/>
+            <Button Content="Aplicar" Width="95" Margin="0,0,8,0" IsDefault="True" Click="Apply_Click"/>
+            <Button Content="Cerrar" Width="95" IsCancel="True" Click="Close_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>
