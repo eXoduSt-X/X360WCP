@@ -1,4 +1,3 @@
-using InputManager;
 using LibUsbDotNet;
 using LibUsbDotNet.Main;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
@@ -509,35 +508,35 @@ namespace Xbox360WirelessChatpad
                     flagUpperCase = chatpadMod["Shift"] ^ chatpadMod["Capslock"];
                     if (flagUpperCase)
                     {
-                        Keyboard.KeyDown(Keys.LShiftKey);
+                        NativeInput.SendKey(NativeInput.VK_LSHIFT, false);
                     }
                     else
                     {
                         // Solo soltar LShift si nadie más lo está reteniendo (p.ej. RB en Mouse Mode)
                         bool mouseModeHoldingShift = mouseModeFlag && mouseModeHandler != null && mouseModeHandler.IsShiftHeld;
                         if (!mouseModeHoldingShift)
-                            Keyboard.KeyUp(Keys.LShiftKey);
+                            NativeInput.SendKey(NativeInput.VK_LSHIFT, true);
                     }
 
-                    if (chatpadMod["Messenger"]) Keyboard.KeyDown(Keys.Tab); else Keyboard.KeyUp(Keys.Tab);
+                    if (chatpadMod["Messenger"]) NativeInput.SendKey(NativeInput.VK_TAB, false); else NativeInput.SendKey(NativeInput.VK_TAB, true);
 
                     if (chatpadMod["Orange"])
                     {
                         if (chatpadMod["Green"])
                         {
-                            if (altTabActive) Keyboard.KeyPress(Keys.Tab);
+                            if (altTabActive) NativeInput.PressKey(NativeInput.VK_TAB);
                             else
                             {
                                 altTabActive = true;
-                                Keyboard.KeyDown(Keys.LMenu);
-                                Keyboard.KeyPress(Keys.Tab);
+                                NativeInput.SendKey(NativeInput.VK_MENU, false);
+                                NativeInput.PressKey(NativeInput.VK_TAB);
                             }
                         }
                     }
                     else if (altTabActive)
                     {
                         altTabActive = false;
-                        Keyboard.KeyUp(Keys.LMenu);
+                        NativeInput.SendKey(NativeInput.VK_MENU, true);
                     }
 
                     ProcessKeypress(dataPacket[26]);
@@ -1011,7 +1010,7 @@ namespace Xbox360WirelessChatpad
                     int vy = handler.CursorVelocityY;
 
                     if (vx != 0 || vy != 0)
-                        Mouse.MoveRelative(vx, -vy);
+                        NativeInput.MouseMoveRelative(vx, -vy);
                 }
 
                 if (token.WaitHandle.WaitOne(20)) break;

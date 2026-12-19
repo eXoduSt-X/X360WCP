@@ -19,10 +19,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Xbox 360 Wireless Chatpad\Xbox 360 Wireless Chatpad.csproj" AdditionalProperties="Platform=x64" />
-    <!-- InputManager.dll se usa en tiempo de ejecución a través de XCONTROL.exe -->
-    <Reference Include="InputManager">
-      <HintPath>..\libs\InputManager.dll</HintPath>
-    </Reference>
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
 

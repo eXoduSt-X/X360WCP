@@ -77,9 +77,8 @@
     <Prefer32Bit>true</Prefer32Bit>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="InputManager">
-      <HintPath>..\libs\InputManager.dll</HintPath>
-    </Reference>
+    <!-- InputManager.dll (teclado/ratón) ELIMINADO: sustituido por P/Invoke keybd_event/mouse_event en NativeInput.cs.
+         Era un ensamblado .NET Framework 2.0 incompatible con .NET 8 (migración WPF). -->
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />

@@ -20,6 +20,9 @@ namespace Xbox360WirelessChatpad
         private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
         [DllImport("user32.dll")]
+        private static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
+
+        [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
@@ -37,6 +40,15 @@ namespace Xbox360WirelessChatpad
 
         public const uint KEYEVENTF_KEYUP = 0x0002;
         public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+
+        // mouse_event flags
+        private const uint MOUSEEVENTF_MOVE = 0x0001;
+        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+        private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+        private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+        private const uint MOUSEEVENTF_WHEEL = 0x0800;
+        private const int WHEEL_DELTA = 120;
 
         private const int WM_APPCOMMAND = 0x0319;
         private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
@@ -131,6 +143,86 @@ namespace Xbox360WirelessChatpad
         public static void HoldKey(ushort vk, bool release)
         {
             SendKey(vk, release);
+        }
+
+        /// <summary>Pulse y suelta una tecla (tap).</summary>
+        public static void PressKey(ushort vKey)
+        {
+            SendKeysInternal(new[] { (vKey, false), (vKey, true) });
+        }
+
+        // =========================================================
+        // RATÓN — mouse_event
+        // =========================================================
+
+        public static void MouseButtonDownLeft()
+        {
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        public static void MouseButtonUpLeft()
+        {
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        public static void MouseButtonDownRight()
+        {
+            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        public static void MouseButtonUpRight()
+        {
+            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        public static void MouseScrollUp()
+        {
+            mouse_event(MOUSEEVENTF_WHEEL, 0, 0, WHEEL_DELTA, UIntPtr.Zero);
+        }
+
+        public static void MouseScrollDown()
+        {
+            mouse_event(MOUSEEVENTF_WHEEL, 0, 0, -WHEEL_DELTA, UIntPtr.Zero);
+        }
+
+        /// <summary>Mueve el cursor de forma relativa (píxeles). Usado por el Mouse Mode.</summary>
+        public static void MouseMoveRelative(int dx, int dy)
+        {
+            mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, UIntPtr.Zero);
+        }
+
+        // =========================================================
+        // CONVERSIÓN Keys → VK (fuente única de verdad)
+        // =========================================================
+
+        internal static ushort KeysToVk(Keys k)
+        {
+            switch (k)
+            {
+                case Keys.Control: case Keys.LControlKey: return VK_CONTROL;
+                case Keys.RControlKey: return VK_RCONTROL;
+                case Keys.Shift: case Keys.LShiftKey: return VK_LSHIFT;
+                case Keys.RShiftKey: return VK_RSHIFT;
+                case Keys.Alt: case Keys.LMenu: return VK_MENU;
+                case Keys.RMenu: return VK_RMENU;
+                case Keys.LWin: return VK_LWIN;
+                case Keys.RWin: return VK_RWIN;
+                case Keys.Tab: return 0x09;
+                case Keys.Enter: return 0x0D;
+                case Keys.Delete: return 0x2E;
+                case Keys.Space: return 0x20;
+                case Keys.Escape: return VK_ESCAPE;
+                case Keys.Back: return 0x08;
+                case Keys.Left: return VK_LEFT;
+                case Keys.Right: return VK_RIGHT;
+                case Keys.Up: return 0x26;
+                case Keys.Down: return 0x28;
+                default:
+                    if (k >= Keys.A && k <= Keys.Z) return (ushort)k;          // ASCII mayúscula
+                    if (k >= Keys.D0 && k <= Keys.D9) return (ushort)k;        // ASCII dígito
+                    if (k >= Keys.F1 && k <= Keys.F12) return (ushort)(k - Keys.F1 + 0x70);
+                    return (ushort)k;
+            }
         }
 
         // =========================================================

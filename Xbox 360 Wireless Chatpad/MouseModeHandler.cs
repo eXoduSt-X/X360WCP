@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
-using InputManager;
-
 using Nefarius.ViGEm.Client.Targets.Xbox360;
 
 namespace Xbox360WirelessChatpad
@@ -237,30 +235,39 @@ namespace Xbox360WirelessChatpad
                         break;
 
                     case MouseBindingKind.ClickLeft:
-                    case MouseBindingKind.ClickRight:
+                        if (pressEdge)
                         {
-                            var mouseKey = b.Kind == MouseBindingKind.ClickLeft
-                                ? Mouse.MouseKeys.Left : Mouse.MouseKeys.Right;
-                            if (pressEdge)
-                            {
-                                var bc = b.Clone();
-                                OnUI(() => Mouse.ButtonDown(mouseKey));
-                                lock (_bindingsLock) _heldBindings[b.Button] = bc;
-                            }
-                            else if (releaseEdge)
-                            {
-                                lock (_bindingsLock) _heldBindings.Remove(b.Button);
-                                OnUI(() => Mouse.ButtonUp(mouseKey));
-                            }
+                            var bc = b.Clone();
+                            OnUI(() => NativeInput.MouseButtonDownLeft());
+                            lock (_bindingsLock) _heldBindings[b.Button] = bc;
+                        }
+                        else if (releaseEdge)
+                        {
+                            lock (_bindingsLock) _heldBindings.Remove(b.Button);
+                            OnUI(() => NativeInput.MouseButtonUpLeft());
+                        }
+                        break;
+
+                    case MouseBindingKind.ClickRight:
+                        if (pressEdge)
+                        {
+                            var bc = b.Clone();
+                            OnUI(() => NativeInput.MouseButtonDownRight());
+                            lock (_bindingsLock) _heldBindings[b.Button] = bc;
+                        }
+                        else if (releaseEdge)
+                        {
+                            lock (_bindingsLock) _heldBindings.Remove(b.Button);
+                            OnUI(() => NativeInput.MouseButtonUpRight());
                         }
                         break;
 
                     case MouseBindingKind.ScrollUp:
-                        if (pressed) { var d = InputManager.Mouse.ScrollDirection.Up; OnUI(() => Mouse.Scroll(d)); }
+                        if (pressed) OnUI(() => NativeInput.MouseScrollUp());
                         break;
 
                     case MouseBindingKind.ScrollDown:
-                        if (pressed) { var d = InputManager.Mouse.ScrollDirection.Down; OnUI(() => Mouse.Scroll(d)); }
+                        if (pressed) OnUI(() => NativeInput.MouseScrollDown());
                         break;
                 }
 
@@ -302,10 +309,10 @@ namespace Xbox360WirelessChatpad
                         else NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), true);
                         break;
                     case MouseBindingKind.ClickLeft:
-                        Mouse.ButtonUp(Mouse.MouseKeys.Left);
+                        NativeInput.MouseButtonUpLeft();
                         break;
                     case MouseBindingKind.ClickRight:
-                        Mouse.ButtonUp(Mouse.MouseKeys.Right);
+                        NativeInput.MouseButtonUpRight();
                         break;
                 }
             }
@@ -314,33 +321,7 @@ namespace Xbox360WirelessChatpad
 
         private static ushort KeysToVk(Keys k)
         {
-            switch (k)
-            {
-                // Izquierda: se conservan los VK originales (comportamiento ya probado).
-                case Keys.Control: case Keys.LControlKey: return NativeInput.VK_CONTROL;
-                case Keys.RControlKey: return NativeInput.VK_RCONTROL;
-                case Keys.Shift: case Keys.LShiftKey: return NativeInput.VK_LSHIFT;
-                case Keys.RShiftKey: return NativeInput.VK_RSHIFT;
-                case Keys.Alt: case Keys.LMenu: return NativeInput.VK_MENU;
-                case Keys.RMenu: return NativeInput.VK_RMENU;
-                case Keys.LWin: return NativeInput.VK_LWIN;
-                case Keys.RWin: return NativeInput.VK_RWIN;
-                case Keys.Tab: return 0x09;
-                case Keys.Enter: return 0x0D;
-                case Keys.Delete: return 0x2E;
-                case Keys.Space: return 0x20;
-                case Keys.Escape: return 0x1B;
-                case Keys.Back: return 0x08;
-                case Keys.Left: return 0x25;
-                case Keys.Right: return 0x27;
-                case Keys.Up: return 0x26;
-                case Keys.Down: return 0x28;
-                default:
-                    if (k >= Keys.A && k <= Keys.Z) return (ushort)k;          // ASCII mayúscula
-                    if (k >= Keys.D0 && k <= Keys.D9) return (ushort)k;        // ASCII dígito
-                    if (k >= Keys.F1 && k <= Keys.F12) return (ushort)(k - Keys.F1 + 0x70);
-                    return (ushort)k;
-            }
+            return NativeInput.KeysToVk(k);
         }
 
         // =========================================================

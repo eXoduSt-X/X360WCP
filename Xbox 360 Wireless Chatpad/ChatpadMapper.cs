@@ -1,8 +1,6 @@
 using System.Collections.Generic;
 using System.Windows.Forms;
 
-using InputManager;
-
 namespace Xbox360WirelessChatpad
 {
     /// <summary>
@@ -92,12 +90,12 @@ namespace Xbox360WirelessChatpad
         }
 
         /// <summary>
-        /// Pulsa una tecla (sin modificador) usando Keyboard.KeyDown.
+        /// Pulsa una tecla (sin modificador) vía keybd_event.
         /// </summary>
         public void PressKey(Keys key)
         {
             if (key == Keys.None) return;
-            Keyboard.KeyDown(key);
+            NativeInput.SendKey(NativeInput.KeysToVk(key), false);
         }
 
         /// <summary>
@@ -106,7 +104,7 @@ namespace Xbox360WirelessChatpad
         public void ReleaseKey(Keys key)
         {
             if (key == Keys.None) return;
-            Keyboard.KeyUp(key);
+            NativeInput.SendKey(NativeInput.KeysToVk(key), true);
         }
 
         // =========================================================
