@@ -31,7 +31,17 @@ namespace Xbox360WirelessChatpad
             try
             {
                 for (int i = 0; i < xboxControllers.Length; i++)
+                {
                     xboxControllers[i] = new Controller(this);
+                    // Defaults equivalentes a WinForms (más adelante vendrán de Settings):
+                    //  - configureChatpad es OBLIGATORIO: sin layout, el chatpad no mapea teclas.
+                    //  - configureGamepad(true): gatillos como botón (default WinForms).
+                    //  - deadzone 30% del rango (30 * 327.67), igual que el default de WinForms.
+                    xboxControllers[i].configureChatpad("Q W E R T Y");
+                    xboxControllers[i].configureGamepad(true);
+                    xboxControllers[i].deadzoneL = (int)Math.Round(30 * 327.67);
+                    xboxControllers[i].deadzoneR = (int)Math.Round(30 * 327.67);
+                }
 
                 // Crear los 4 pads virtuales una sola vez, en orden estable.
                 for (int i = 0; i < virtualPads.Length; i++)
