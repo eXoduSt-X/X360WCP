@@ -13,13 +13,12 @@ namespace Xbox360WirelessChatpad
     ///
     /// En Mouse Mode, el mando funciona como ratón + teclado en vez de gamepad:
     ///   - Stick izquierdo mueve el cursor (LB acelera / RB frena: capa FIJA)
-    ///   - X/B = clic izq/der, A/Y = scroll            (fijos en v1)
-    ///   - D-Pad = flechas (con Alt+← / Alt+→)         (fijos en v1)
-    ///   - Stick derecho ↑↓ = volumen, ←→ = media      (fijos en v1)
-    ///   - RT/L3/R3/START/BACK/LB/RB/LT = acciones REMAPEABLES (MouseBindings)
-    ///     Por defecto: RT=Alt+Tab, L3=Win+M, R3=Alt+F4, START=Enter,
-    ///     BACK=Delete, RB=Shift, LT=Ctrl. RB y LB conservan además su
-    ///     función de velocidad de cursor, que no se puede quitar.
+    ///   - Stick derecho ↑↓ = volumen, ←→ = media       (fijo)
+    ///   - D-Pad Arriba+Izq/Der = Alt+←/→ (atrás/adelante)  (combo FIJO)
+    ///   - RT/L3/R3/START/BACK/LB/RB/LT/A/B/X/Y/D-Pad = acciones REMAPEABLES (MouseBindings)
+    ///     Por defecto: RT=Alt+Tab, L3=Win+M, R3=Alt+F4, START=Enter, BACK=Delete,
+    ///     RB=Shift, LT=Ctrl, X/B=clic izq/der, A/Y=scroll, D-Pad=flechas.
+    ///     RB y LB conservan además su función de velocidad de cursor (no se puede quitar).
     ///
     /// El handler NO decide cuándo se activa Mouse Mode (eso lo hace Controller
     /// con el botón GUIDE). Solo procesa paquetes cuando ya está activo.
@@ -36,19 +35,15 @@ namespace Xbox360WirelessChatpad
         // ESTADO INTERNO
         // =========================================================
 
-        // Botones del ratón
-        private bool _leftButtonDown;
-        private bool _rightButtonDown;
-
-        // D-Pad con flechas simples
-        private bool _dpadUpSubscribed;
-        private bool _dpadDownSubscribed;
-        private bool _dpadLeftSubscribed;
-        private bool _dpadRightSubscribed;
-
-        // D-Pad con Alt+← / Alt+→
+        // D-Pad con Alt+← / Alt+→ (combos FIJOS, no remapeables)
         private bool _dpadAltLeftHeld;
         private bool _dpadAltRightHeld;
+
+        // Supresión de direcciones individuales del D-Pad mientras un combo Alt+←/→ está activo.
+        // Lo fija ProcessDpad y lo consulta ProcessBindings (mismo hilo, mismo frame).
+        private bool _suppressDpadUp;
+        private bool _suppressDpadLeft;
+        private bool _suppressDpadRight;
 
         // Bindings remapeables (capa acción). La velocidad del cursor (LB rápido /
         // RB lento) es capa fija y NO depende de esta tabla.
@@ -78,11 +73,16 @@ namespace Xbox360WirelessChatpad
                 lock (_bindingsLock)
                 {
                     foreach (var held in _heldBindings.Values)
-                        if (held.Modifier == Keys.Shift || held.Key == Keys.Shift || held.Key == Keys.LShiftKey)
+                        if (IsShiftKey(held.Modifier) || IsShiftKey(held.Key))
                             return true;
                     return false;
                 }
             }
+        }
+
+        private static bool IsShiftKey(Keys k)
+        {
+            return k == Keys.Shift || k == Keys.LShiftKey || k == Keys.RShiftKey;
         }
 
         // =========================================================
@@ -113,7 +113,6 @@ namespace Xbox360WirelessChatpad
         /// </summary>
         public void Process(byte[] dataPacket)
         {
-            ProcessMouseButtons(dataPacket);
             ProcessDpad(dataPacket);
             ProcessCursor(dataPacket);
             ProcessBindings(dataPacket);
@@ -157,25 +156,16 @@ namespace Xbox360WirelessChatpad
         /// </summary>
         public void Reset()
         {
-            // Soltar bindings sostenidos por si quedaron pulsados
+            // Soltar bindings sostenidos (teclas Hold y clics de ratón) por si quedaron pulsados
             lock (_bindingsLock)
             {
                 ReleaseHeldBindingsLocked();
                 _pressLast.Clear();
             }
 
+            // Soltar combos Alt+← / Alt+→ del D-Pad
             if (_dpadAltLeftHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_LEFT, true)); _dpadAltLeftHeld = false; }
             if (_dpadAltRightHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_RIGHT, true)); _dpadAltRightHeld = false; }
-
-            // Soltar flechas si quedaron suscritas
-            if (_dpadUpSubscribed) { Keyboard.KeyUp(Keys.Up); _dpadUpSubscribed = false; }
-            if (_dpadDownSubscribed) { Keyboard.KeyUp(Keys.Down); _dpadDownSubscribed = false; }
-            if (_dpadLeftSubscribed) { Keyboard.KeyUp(Keys.Left); _dpadLeftSubscribed = false; }
-            if (_dpadRightSubscribed) { Keyboard.KeyUp(Keys.Right); _dpadRightSubscribed = false; }
-
-            // Soltar clics si quedaron presionados
-            if (_leftButtonDown) { Mouse.ButtonUp(Mouse.MouseKeys.Left); _leftButtonDown = false; }
-            if (_rightButtonDown) { Mouse.ButtonUp(Mouse.MouseKeys.Right); _rightButtonDown = false; }
 
             // Resetear arm flags
             _volumeUpArmed = true;
@@ -192,9 +182,8 @@ namespace Xbox360WirelessChatpad
         // =========================================================
 
         /// <summary>
-        /// Procesa la capa de acciones remapeables (RT/L3/R3/Start/Back/LB/RB/LT).
-        /// Press = combo una vez por flanco de pulsación; Hold = mantener modificador
-        /// y tecla mientras el botón está pulsado. La velocidad del cursor NO se
+        /// Procesa la capa de acciones remapeables: teclado (Press/Hold) y ratón
+        /// (ScrollUp/ScrollDown/ClickLeft/ClickRight). La velocidad del cursor NO se
         /// toca aquí: sigue leyendo LB/RB físicos en ProcessCursor.
         /// </summary>
         private void ProcessBindings(byte[] dataPacket)
@@ -207,35 +196,87 @@ namespace Xbox360WirelessChatpad
                 if (b.Kind == MouseBindingKind.Disabled) continue;
 
                 bool pressed = MouseBindings.IsButtonPressed(dataPacket, b.Button);
-                bool last;
-                lock (_bindingsLock)
-                    last = _pressLast.TryGetValue(b.Button, out var v) && v;
+                // Los combos Alt+←/→ del D-Pad tienen prioridad: suprimen las direcciones
+                // individuales implicadas mientras el combo está activo.
+                if (IsDpadDirectionSuppressed(b.Button)) pressed = false;
 
-                if (b.Kind == MouseBindingKind.Press)
+                bool last;
+                lock (_bindingsLock) _pressLast.TryGetValue(b.Button, out last);
+
+                bool pressEdge = pressed && !last;
+                bool releaseEdge = !pressed && last;
+
+                switch (b.Kind)
                 {
-                    if (pressed && !last)
-                    {
-                        var bCopy = b.Clone();
-                        OnUI(() => NativeInput.PressChord(KeysToVk(bCopy.Modifier), KeysToVk(bCopy.Key)));
-                    }
-                }
-                else // Hold
-                {
-                    if (pressed && !last)
-                    {
-                        var bCopy = b.Clone();
-                        OnUI(() => ApplyHold(bCopy, false));
-                        lock (_bindingsLock) _heldBindings[b.Button] = bCopy;
-                    }
-                    else if (!pressed && last && _heldBindings.ContainsKey(b.Button))
-                    {
-                        var bCopy = _heldBindings[b.Button];
-                        OnUI(() => ApplyHold(bCopy, true));
-                        lock (_bindingsLock) _heldBindings.Remove(b.Button);
-                    }
+                    case MouseBindingKind.Press:
+                        if (pressEdge)
+                        {
+                            var bc = b.Clone();
+                            OnUI(() => NativeInput.PressChord(KeysToVk(bc.Modifier), KeysToVk(bc.Key)));
+                        }
+                        break;
+
+                    case MouseBindingKind.Hold:
+                        if (pressEdge)
+                        {
+                            var bc = b.Clone();
+                            OnUI(() => ApplyHold(bc, false));
+                            lock (_bindingsLock) _heldBindings[b.Button] = bc;
+                        }
+                        else if (releaseEdge)
+                        {
+                            MouseBinding held;
+                            lock (_bindingsLock) _heldBindings.TryGetValue(b.Button, out held);
+                            if (held != null)
+                            {
+                                var hc = held;
+                                OnUI(() => ApplyHold(hc, true));
+                                lock (_bindingsLock) _heldBindings.Remove(b.Button);
+                            }
+                        }
+                        break;
+
+                    case MouseBindingKind.ClickLeft:
+                    case MouseBindingKind.ClickRight:
+                        {
+                            var mouseKey = b.Kind == MouseBindingKind.ClickLeft
+                                ? Mouse.MouseKeys.Left : Mouse.MouseKeys.Right;
+                            if (pressEdge)
+                            {
+                                var bc = b.Clone();
+                                OnUI(() => Mouse.ButtonDown(mouseKey));
+                                lock (_bindingsLock) _heldBindings[b.Button] = bc;
+                            }
+                            else if (releaseEdge)
+                            {
+                                lock (_bindingsLock) _heldBindings.Remove(b.Button);
+                                OnUI(() => Mouse.ButtonUp(mouseKey));
+                            }
+                        }
+                        break;
+
+                    case MouseBindingKind.ScrollUp:
+                        if (pressed) { var d = InputManager.Mouse.ScrollDirection.Up; OnUI(() => Mouse.Scroll(d)); }
+                        break;
+
+                    case MouseBindingKind.ScrollDown:
+                        if (pressed) { var d = InputManager.Mouse.ScrollDirection.Down; OnUI(() => Mouse.Scroll(d)); }
+                        break;
                 }
 
                 lock (_bindingsLock) _pressLast[b.Button] = pressed;
+            }
+        }
+
+        /// <summary>True si esta dirección del D-Pad está suprimida por un combo Alt+←/→ activo.</summary>
+        private bool IsDpadDirectionSuppressed(MousePadButton button)
+        {
+            switch (button)
+            {
+                case MousePadButton.DpadUp: return _suppressDpadUp;
+                case MousePadButton.DpadLeft: return _suppressDpadLeft;
+                case MousePadButton.DpadRight: return _suppressDpadRight;
+                default: return false;   // DpadDown y el resto nunca se suprimen
             }
         }
 
@@ -248,14 +289,25 @@ namespace Xbox360WirelessChatpad
                 NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), release);
         }
 
-        /// <summary>Suelta todos los bindings Hold retenidos. Debe llamarse con _bindingsLock tomado.</summary>
+        /// <summary>Suelta todos los bindings retenidos (teclas Hold y clics). Debe llamarse con _bindingsLock tomado.</summary>
         private void ReleaseHeldBindingsLocked()
         {
             foreach (var kv in _heldBindings)
             {
                 var b = kv.Value;
-                if (b.Modifier == Keys.None) NativeInput.SendKey(KeysToVk(b.Key), true);
-                else NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), true);
+                switch (b.Kind)
+                {
+                    case MouseBindingKind.Hold:
+                        if (b.Modifier == Keys.None) NativeInput.SendKey(KeysToVk(b.Key), true);
+                        else NativeInput.HoldChord(KeysToVk(b.Modifier), KeysToVk(b.Key), true);
+                        break;
+                    case MouseBindingKind.ClickLeft:
+                        Mouse.ButtonUp(Mouse.MouseKeys.Left);
+                        break;
+                    case MouseBindingKind.ClickRight:
+                        Mouse.ButtonUp(Mouse.MouseKeys.Right);
+                        break;
+                }
             }
             _heldBindings.Clear();
         }
@@ -264,10 +316,15 @@ namespace Xbox360WirelessChatpad
         {
             switch (k)
             {
+                // Izquierda: se conservan los VK originales (comportamiento ya probado).
                 case Keys.Control: case Keys.LControlKey: return NativeInput.VK_CONTROL;
+                case Keys.RControlKey: return NativeInput.VK_RCONTROL;
                 case Keys.Shift: case Keys.LShiftKey: return NativeInput.VK_LSHIFT;
+                case Keys.RShiftKey: return NativeInput.VK_RSHIFT;
                 case Keys.Alt: case Keys.LMenu: return NativeInput.VK_MENU;
+                case Keys.RMenu: return NativeInput.VK_RMENU;
                 case Keys.LWin: return NativeInput.VK_LWIN;
+                case Keys.RWin: return NativeInput.VK_RWIN;
                 case Keys.Tab: return 0x09;
                 case Keys.Enter: return 0x0D;
                 case Keys.Delete: return 0x2E;
@@ -290,54 +347,29 @@ namespace Xbox360WirelessChatpad
         // SUB-PROCESOS
         // =========================================================
 
-        /// <summary>X = clic izquierdo, B = clic derecho, A/Y = scroll.</summary>
-        private void ProcessMouseButtons(byte[] dataPacket)
-        {
-            // X → clic izquierdo
-            if ((dataPacket[7] & 0x40) > 0)
-            {
-                if (!_leftButtonDown) { Mouse.ButtonDown(Mouse.MouseKeys.Left); _leftButtonDown = true; }
-            }
-            else if (_leftButtonDown) { Mouse.ButtonUp(Mouse.MouseKeys.Left); _leftButtonDown = false; }
-
-            // B → clic derecho
-            if ((dataPacket[7] & 0x20) > 0)
-            {
-                if (!_rightButtonDown) { Mouse.ButtonDown(Mouse.MouseKeys.Right); _rightButtonDown = true; }
-            }
-            else if (_rightButtonDown) { Mouse.ButtonUp(Mouse.MouseKeys.Right); _rightButtonDown = false; }
-
-            // A → scroll abajo
-            if ((dataPacket[7] & 0x10) > 0)
-                Mouse.Scroll(InputManager.Mouse.ScrollDirection.Down);
-
-            // Y → scroll arriba
-            if ((dataPacket[7] & 0x80) > 0)
-                Mouse.Scroll(InputManager.Mouse.ScrollDirection.Up);
-        }
-
         /// <summary>
-        /// D-Pad:
-        ///   Arriba+Izquierda = Alt+←
-        ///   Arriba+Derecha = Alt+→
-        ///   Sueltas = flechas
-        ///   Abajo = Down
+        /// D-Pad — SOLO los combos fijos: Arriba+Izquierda = Alt+← (atrás),
+        /// Arriba+Derecha = Alt+→ (adelante). Las cuatro direcciones individuales
+        /// las gestiona ProcessBindings (remapeables). Mientras un combo está activo
+        /// marca las direcciones implicadas como suprimidas para que no se disparen a la vez.
         /// </summary>
         private void ProcessDpad(byte[] dataPacket)
         {
             bool up = (dataPacket[6] & 0x01) > 0;
-            bool down = (dataPacket[6] & 0x02) > 0;
             bool left = (dataPacket[6] & 0x04) > 0;
             bool right = (dataPacket[6] & 0x08) > 0;
 
             bool altLeftCombo = up && left;
             bool altRightCombo = up && right;
 
+            // Supresión de direcciones individuales mientras el combo está activo
+            _suppressDpadUp = altLeftCombo || altRightCombo;
+            _suppressDpadLeft = altLeftCombo;
+            _suppressDpadRight = altRightCombo;
+
             // --- Combo Alt+← ---
             if (altLeftCombo)
             {
-                if (_dpadUpSubscribed) { Keyboard.KeyUp(Keys.Up); _dpadUpSubscribed = false; }
-                if (_dpadLeftSubscribed) { Keyboard.KeyUp(Keys.Left); _dpadLeftSubscribed = false; }
                 if (_dpadAltRightHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_RIGHT, true)); _dpadAltRightHeld = false; }
                 if (!_dpadAltLeftHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_LEFT, false)); _dpadAltLeftHeld = true; }
             }
@@ -350,8 +382,6 @@ namespace Xbox360WirelessChatpad
             // --- Combo Alt+→ ---
             if (altRightCombo)
             {
-                if (_dpadUpSubscribed) { Keyboard.KeyUp(Keys.Up); _dpadUpSubscribed = false; }
-                if (_dpadRightSubscribed) { Keyboard.KeyUp(Keys.Right); _dpadRightSubscribed = false; }
                 if (_dpadAltLeftHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_LEFT, true)); _dpadAltLeftHeld = false; }
                 if (!_dpadAltRightHeld) { OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_RIGHT, false)); _dpadAltRightHeld = true; }
             }
@@ -360,41 +390,6 @@ namespace Xbox360WirelessChatpad
                 OnUI(() => NativeInput.HoldChord(NativeInput.VK_MENU, NativeInput.VK_RIGHT, true));
                 _dpadAltRightHeld = false;
             }
-
-            // --- Flechas simples (solo si no hay combos activos) ---
-            if (!altLeftCombo && !altRightCombo)
-            {
-                if (up && !left && !right)
-                {
-                    if (!_dpadUpSubscribed) { Keyboard.KeyDown(Keys.Up); _dpadUpSubscribed = true; }
-                }
-                else if (_dpadUpSubscribed) { Keyboard.KeyUp(Keys.Up); _dpadUpSubscribed = false; }
-
-                if (left && !up)
-                {
-                    if (!_dpadLeftSubscribed) { Keyboard.KeyDown(Keys.Left); _dpadLeftSubscribed = true; }
-                }
-                else if (_dpadLeftSubscribed) { Keyboard.KeyUp(Keys.Left); _dpadLeftSubscribed = false; }
-
-                if (right && !up)
-                {
-                    if (!_dpadRightSubscribed) { Keyboard.KeyDown(Keys.Right); _dpadRightSubscribed = true; }
-                }
-                else if (_dpadRightSubscribed) { Keyboard.KeyUp(Keys.Right); _dpadRightSubscribed = false; }
-            }
-            else
-            {
-                if (_dpadUpSubscribed) { Keyboard.KeyUp(Keys.Up); _dpadUpSubscribed = false; }
-                if (_dpadLeftSubscribed) { Keyboard.KeyUp(Keys.Left); _dpadLeftSubscribed = false; }
-                if (_dpadRightSubscribed) { Keyboard.KeyUp(Keys.Right); _dpadRightSubscribed = false; }
-            }
-
-            // Down (independiente)
-            if (down)
-            {
-                if (!_dpadDownSubscribed) { Keyboard.KeyDown(Keys.Down); _dpadDownSubscribed = true; }
-            }
-            else if (_dpadDownSubscribed) { Keyboard.KeyUp(Keys.Down); _dpadDownSubscribed = false; }
         }
 
         /// <summary>Stick izquierdo mueve el cursor. CAPA FIJA: LB acelera, RB frena; no es remapeable.</summary>

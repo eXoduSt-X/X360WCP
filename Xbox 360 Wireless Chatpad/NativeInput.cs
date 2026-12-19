@@ -44,9 +44,13 @@ namespace Xbox360WirelessChatpad
         // Virtual key codes
         public const ushort VK_SHIFT = 0x10;
         public const ushort VK_LSHIFT = 0xA0;
+        public const ushort VK_RSHIFT = 0xA1;
         public const ushort VK_CONTROL = 0x11;
+        public const ushort VK_RCONTROL = 0xA3;
         public const ushort VK_MENU = 0x12;   // Alt
+        public const ushort VK_RMENU = 0xA5;  // Alt derecho
         public const ushort VK_LWIN = 0x5B;
+        public const ushort VK_RWIN = 0x5C;
         public const ushort VK_TAB = 0x09;
         public const ushort VK_ESCAPE = 0x1B;
         public const ushort VK_F4 = 0x73;
@@ -162,6 +166,9 @@ namespace Xbox360WirelessChatpad
                 case VK_LEFT:
                 case VK_RIGHT:
                 case VK_LWIN:
+                case VK_RWIN:
+                case VK_RCONTROL:
+                case VK_RMENU:
                     return true;
                 default:
                     return false;
